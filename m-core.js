@@ -1,0 +1,1674 @@
+/* ==========================================================================
+   Relashon 187 — Mobile Core Engine (v17.0.0)
+   Auth, Firestore real-time listeners, Apps Script sync, DST/Israel helpers,
+   RSVP + Daily Task auto-purge, Notifications, Sheet/Drawer/History router.
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  const APP_VERSION = '17.0.0';
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
+    authDomain: 'relashon-187.firebaseapp.com',
+    projectId: 'relashon-187',
+    storageBucket: 'relashon-187.firebasestorage.app',
+    messagingSenderId: '114510775755',
+    appId: '1:114510775755:web:ab59ee7fdec76a3ab8a24e',
+    measurementId: 'G-NLX084F3MY'
+  };
+
+  if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
+
+  const M = (window.M = {
+    version: APP_VERSION,
+    auth,
+    db,
+    unsubs: [],
+    intervals: [],
+    swReg: null,
+    swWaiting: null,
+    toastTimer: null,
+    alertTimer: null,
+    alertAction: null,
+    syncing: false,
+    renderers: {},
+    state: {
+      user: null,
+      email: '',
+      displayName: '',
+      role: null, // 'admin' | 'viewer'
+      myProfile: {},
+      profiles: {},
+      cloudUrl: '',
+      viewerSyncUrl: '',
+      operationalMode: false,
+      contacts: [],
+      events: [],
+      rsvpOverrides: {},
+      tasks: [],
+      customTemplates: [],
+      rsvpChangeRequests: [],
+      siteIdeas: [],
+      accessRequests: [],
+      chatUnreadCount: 0,
+      lastSyncedAt: '',
+      // UI navigation & view state
+      activeTab: 'overview',
+      calView: 'day', // 'day' | 'week' | 'month' | 'agenda' | 'embed'
+      calDate: '',
+      calCat: 'all',
+      calPerson: '',
+      calSearch: '',
+      showPast: false,
+      rsvpMode: 'meetings', // 'meetings' | 'officers'
+      rsvpEventId: '',
+      rsvpStatusFilter: 'all',
+      rsvpSearch: '',
+      rsvpOfficerSearch: '',
+      pbFilter: 'all',
+      pbSearch: '',
+      taskView: 'list', // 'list' | 'kanban'
+      taskFilter: 'pending',
+      taskAssignee: 'all',
+      taskSearch: '',
+      taskKanbanCol: 'urgent',
+      tplCategory: 'all',
+      tplSearch: ''
+    }
+  });
+
+  // ==================== SAFE ESCAPING & FORMATTING ====================
+  M.esc = function (v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  M.safeUrl = function (url) {
+    if (!url) return '';
+    const s = String(url).trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    return '';
+  };
+
+  M.normEmail = function (e) {
+    return String(e || '').trim().toLowerCase();
+  };
+
+  M.normPhone = function (p) {
+    return String(p || '').replace(/[^0-9+]/g, '');
+  };
+
+  M.waUrl = function (phone, text) {
+    let digits = String(phone || '').replace(/[^0-9]/g, '');
+    if (digits.startsWith('0')) digits = '972' + digits.slice(1);
+    else if (digits && !digits.startsWith('972') && digits.length === 9) digits = '972' + digits;
+    const msg = text ? '?text=' + encodeURIComponent(text) : '';
+    if (!digits) return 'https://wa.me/' + msg;
+    return 'https://wa.me/' + digits + msg;
+  };
+
+  M.copyText = async function (text, okMsg) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      M.toast(okMsg || 'הועתק ללוח ✓');
+      return true;
+    } catch (e) {
+      M.toast('לא ניתן להעתיק אוטומטית');
+      return false;
+    }
+  };
+
+  // ==================== ISRAEL TIMEZONE & DST HELPERS ====================
+  M.getTodayIsoIl = function () {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jerusalem',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const y = parts.find(p => p.type === 'year').value;
+      const m = parts.find(p => p.type === 'month').value;
+      const d = parts.find(p => p.type === 'day').value;
+      return `${y}-${m}-${d}`;
+    } catch (e) {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+  };
+
+  M.getNowClockIl = function () {
+    try {
+      return new Intl.DateTimeFormat('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(new Date());
+    } catch (e) {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+  };
+
+  M.getIsraelOffsetForDate = function (dateStr) {
+    try {
+      const base = dateStr ? new Date(dateStr + 'T12:00:00Z') : new Date();
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jerusalem',
+        timeZoneName: 'shortOffset'
+      }).formatToParts(base);
+      const tz = (parts.find(p => p.type === 'timeZoneName') || {}).value || 'GMT+2';
+      const m = tz.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+      if (m) return `${m[1]}${String(m[2]).padStart(2, '0')}:${m[3] || '00'}`;
+    } catch (e) {}
+    return '+02:00';
+  };
+
+  M.formatIsoClockIl = function (iso) {
+    if (!iso || String(iso).length <= 10) return 'כל היום';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return new Intl.DateTimeFormat('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(d);
+    } catch (e) {
+      return String(iso).slice(11, 16);
+    }
+  };
+
+  M.getEventDateIso = function (ev) {
+    if (!ev || !ev.start) return '';
+    const s = String(ev.start);
+    if (s.length === 10) return s;
+    try {
+      const d = new Date(s);
+      if (isNaN(d.getTime())) return s.slice(0, 10);
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jerusalem',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(d);
+      return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
+    } catch (e) {
+      return s.slice(0, 10);
+    }
+  };
+
+  M.addDaysIso = function (iso, days) {
+    const [y, m, d] = String(iso || M.getTodayIsoIl()).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days, 12, 0, 0));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  };
+
+  M.getDayOfWeekIso = function (iso) {
+    const [y, m, d] = String(iso).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay(); // 0=Sun..6=Sat
+  };
+
+  M.getWeekStartIso = function (iso) {
+    const dow = M.getDayOfWeekIso(iso);
+    return M.addDaysIso(iso, -dow);
+  };
+
+  const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const HE_DAYS_SHORT = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+  const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+  M.HE_DAYS = HE_DAYS;
+  M.HE_DAYS_SHORT = HE_DAYS_SHORT;
+  M.HE_MONTHS = HE_MONTHS;
+
+  M.formatHeDate = function (iso) {
+    if (!iso) return '';
+    const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return iso;
+    const dow = M.getDayOfWeekIso(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    return `יום ${HE_DAYS[dow]}, ${d} ב${HE_MONTHS[m - 1]} ${y}`;
+  };
+
+  M.formatHeShort = function (iso) {
+    if (!iso) return '';
+    const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return iso;
+    const dow = M.getDayOfWeekIso(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    return `${HE_DAYS_SHORT[dow]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  };
+
+  M.getHebrewCalendarDate = function (iso) {
+    try {
+      const [y, m, d] = String(iso || M.getTodayIsoIl()).split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+      return new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      }).format(dt);
+    } catch (e) {
+      return '';
+    }
+  };
+
+  // ==================== TOAST, ALERT & SOUND ====================
+  M.toast = function (msg, ms) {
+    const el = document.getElementById('mToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(M.toastTimer);
+    M.toastTimer = setTimeout(() => el.classList.add('hidden'), ms || 2400);
+  };
+
+  M.playChime = function () {
+    if (localStorage.getItem('relashon_sound_muted') === 'true') return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(784, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1046, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+    } catch (e) {}
+  };
+
+  M.showLiveAlert = function (title, msg, onClick) {
+    const box = document.getElementById('mLiveAlert');
+    const tEl = document.getElementById('mLiveAlertTitle');
+    const mEl = document.getElementById('mLiveAlertMsg');
+    if (!box) return;
+    tEl.textContent = title || 'התראה';
+    mEl.textContent = msg || '';
+    M.alertAction = typeof onClick === 'function' ? onClick : null;
+    box.classList.remove('hidden');
+    M.playChime();
+    clearTimeout(M.alertTimer);
+    M.alertTimer = setTimeout(() => box.classList.add('hidden'), 5500);
+  };
+
+  M.triggerNotification = async function (title, body, onClick) {
+    const enabled = localStorage.getItem('relashon_notif_enabled') !== 'false';
+    if (!enabled) return;
+    if (localStorage.getItem('relashon_notif_vibrate') !== 'false' && navigator.vibrate) {
+      try { navigator.vibrate([120, 60, 120]); } catch (e) {}
+    }
+    if (document.visibilityState === 'visible') {
+      M.showLiveAlert(title, body, onClick);
+      return;
+    }
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const iconUrl = new URL('./icon-192.png', location.href).href;
+    try {
+      const reg = M.swReg || (navigator.serviceWorker && await navigator.serviceWorker.ready);
+      if (reg && reg.showNotification) {
+        try {
+          await reg.showNotification(title, {
+            body: body || '',
+            icon: iconUrl,
+            badge: iconUrl,
+            dir: 'rtl',
+            lang: 'he',
+            tag: 'relashon-' + Date.now()
+          });
+          return;
+        } catch (iosErr) {
+          await reg.showNotification(title, { body: body || '', icon: iconUrl });
+          return;
+        }
+      }
+      new Notification(title, { body: body || '', icon: iconUrl, dir: 'rtl' });
+    } catch (e) {}
+  };
+
+  // ==================== CONTACTS, REDACTION & RSVP HELPERS ====================
+  M.normalizeContact = function (c) {
+    if (!c) return null;
+    const forums = { reduced: false, expanded: false, ramat: false, num1: false };
+    if (c.forums && typeof c.forums === 'object' && !Array.isArray(c.forums)) {
+      forums.reduced = !!c.forums.reduced;
+      forums.expanded = !!c.forums.expanded;
+      forums.ramat = !!c.forums.ramat;
+      forums.num1 = !!c.forums.num1;
+    } else if (Array.isArray(c.forums)) {
+      const joined = c.forums.join(' ');
+      forums.reduced = joined.includes('מצומצם') || !!c.forumReduced;
+      forums.expanded = joined.includes('מורחב') || !!c.forumExpanded;
+      forums.ramat = joined.includes('רמ״ט') || joined.includes('רמט') || !!c.forumRamat;
+      forums.num1 = joined.includes('מספרי 1') || joined.includes('מספר 1') || !!c.forumNum1;
+    } else {
+      forums.reduced = !!c.forumReduced;
+      forums.expanded = !!c.forumExpanded;
+      forums.ramat = !!c.forumRamat;
+      forums.num1 = !!c.forumNum1;
+    }
+    let firstName = String(c.firstName || '').trim();
+    let lastName = String(c.lastName || '').trim();
+    if (!firstName && !lastName && c.name) {
+      const pts = String(c.name).trim().split(/\s+/);
+      firstName = pts[0] || '';
+      lastName = pts.slice(1).join(' ');
+    }
+    const role = String(c.role || '').trim();
+    let category = c.category || '';
+    if (!category) {
+      const sec = String(c.section || '') + ' ' + role;
+      if (/מח״ט|מח"ט|סמח״ט|סמח"ט|רמ״ט|רמ"ט|מפקד החטיבה/.test(sec) && !/רל״ש|עוזר/.test(sec)) category = 'command';
+      else if (/גדוד|מג״ד|מג"ד|סמג״ד|פלס״ר|יחמ״ם|גדס״ר|1873|71|72|73|74|75/.test(sec)) category = 'battalions';
+      else category = 'hq';
+    }
+    return {
+      role,
+      firstName,
+      lastName,
+      phone: String(c.phone || c.whatsapp || '').trim(),
+      email: String(c.email || '').trim(),
+      workEmail: String(c.workEmail || '').trim(),
+      assistant: String(c.assistant || '').trim(),
+      assistantPhone: String(c.assistantPhone || '').trim(),
+      category,
+      forums,
+      redacted: !!c.redacted || !!c.redactedForViewer
+    };
+  };
+
+  M.contactFullName = function (c) {
+    if (!c) return '';
+    return `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.role || '';
+  };
+
+  M.isSeniorContact = function (c) {
+    if (!c) return false;
+    const role = String(c.role || '').replace(/["׳']/g, '״');
+    if (/רל״ש|ראש לשכה|עוזר רמ״ט|עוזרת|ע׳ רמ״ט/.test(role)) return false;
+    if (c.category === 'command') return true;
+    return /(^|\s)(מח״ט|סמח״ט|רמ״ט)(\s|$)|מפקד החטיבה|סגן מפקד|ראש המטה/.test(role);
+  };
+
+  M.redactContactForViewer = function (c) {
+    if (!M.isSeniorContact(c)) return c;
+    return Object.assign({}, c, {
+      phone: '',
+      whatsapp: '',
+      email: '',
+      workEmail: '',
+      assistant: '',
+      assistantPhone: '',
+      redacted: true
+    });
+  };
+
+  M.buildPublicViewerMirror = function () {
+    const s = M.state;
+    const seniorEmails = new Set();
+    s.contacts.forEach(c => {
+      if (M.isSeniorContact(c)) {
+        if (c.email) seniorEmails.add(M.normEmail(c.email));
+        if (c.workEmail) seniorEmails.add(M.normEmail(c.workEmail));
+      }
+    });
+    const pubContacts = s.contacts.map(M.redactContactForViewer);
+    const pubEvents = s.events.map(ev => {
+      const atts = Array.isArray(ev.attendees)
+        ? ev.attendees.map(a => {
+            const em = M.normEmail(a.email);
+            if (em && seniorEmails.has(em)) {
+              return Object.assign({}, a, {
+                email: '',
+                displayName: a.displayName || a.name || 'פיקוד בכיר'
+              });
+            }
+            return a;
+          })
+        : [];
+      return Object.assign({}, ev, { attendees: atts });
+    });
+    return {
+      lastUpdated: new Date().toISOString(),
+      brigade: 'חטיבת יהונתן 187',
+      viewerSyncUrl: s.cloudUrl || s.viewerSyncUrl || '',
+      operationalMode: !!s.operationalMode,
+      contacts: pubContacts,
+      events: pubEvents,
+      rsvpOverrides: s.rsvpOverrides || {}
+    };
+  };
+
+  M.findContactForAttendee = function (att) {
+    if (!att) return null;
+    const em = M.normEmail(att.email);
+    const name = String(att.displayName || att.name || '').trim().toLowerCase();
+    for (const c of M.state.contacts) {
+      if (em && (M.normEmail(c.email) === em || M.normEmail(c.workEmail) === em)) return c;
+    }
+    if (name) {
+      for (const c of M.state.contacts) {
+        const fn = M.contactFullName(c).toLowerCase();
+        if (fn && (fn === name || name.includes(fn) || fn.includes(name))) return c;
+        if (c.role && c.role.toLowerCase() === name) return c;
+      }
+    }
+    return null;
+  };
+
+  M.findMyContact = function () {
+    const em = M.state.email;
+    const dn = String(M.state.displayName || '').trim().toLowerCase();
+    for (const c of M.state.contacts) {
+      if (em && (M.normEmail(c.email) === em || M.normEmail(c.workEmail) === em)) return c;
+    }
+    if (dn) {
+      for (const c of M.state.contacts) {
+        const fn = M.contactFullName(c).toLowerCase();
+        if (fn && (dn.includes(fn) || fn.includes(dn))) return c;
+      }
+    }
+    return null;
+  };
+
+  M.normalizeRsvpStatus = function (st) {
+    const s = String(st || 'needsAction').trim();
+    if (s.toLowerCase() === 'accepted') return 'accepted';
+    if (s.toLowerCase() === 'declined') return 'declined';
+    if (s.toLowerCase() === 'tentative') return 'tentative';
+    return 'needsAction';
+  };
+
+  M.unifyAttendees = function (ev) {
+    if (!ev || !Array.isArray(ev.attendees)) return [];
+    const map = new Map();
+    const overrides = M.state.rsvpOverrides || {};
+    ev.attendees.forEach(a => {
+      const em = M.normEmail(a.email);
+      if (em && em.includes('187brigade')) return;
+      const contact = M.findContactForAttendee(a);
+      const key = contact
+        ? 'c:' + M.normEmail(contact.email || contact.workEmail || contact.role + '|' + contact.firstName)
+        : 'e:' + (em || a.displayName || a.name || Math.random());
+
+      const ov = em ? overrides[`${ev.id}_${em}`] : null;
+      let status = M.normalizeRsvpStatus((ov && ov.status) || a.responseStatus || a.status);
+      let comment = (ov && ov.comment) || a.comment || '';
+
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          contact,
+          name: contact ? M.contactFullName(contact) : (a.displayName || a.name || em || 'מוזמן'),
+          role: contact ? contact.role : '',
+          emails: em ? [em] : [],
+          status,
+          comment,
+          mergedCount: 1
+        });
+      } else {
+        const cur = map.get(key);
+        if (em && !cur.emails.includes(em)) cur.emails.push(em);
+        cur.mergedCount += 1;
+        // Prefer definitive status over needsAction
+        const rank = { accepted: 3, declined: 2, tentative: 2, needsAction: 1 };
+        if (rank[status] > rank[cur.status]) cur.status = status;
+        if (comment && !cur.comment) cur.comment = comment;
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  M.setRsvpStatus = async function (eventId, emails, newStatus, comment) {
+    if (M.state.role !== 'admin') return;
+    const ev = M.state.events.find(e => e.id === eventId);
+    const normEmails = (Array.isArray(emails) ? emails : [emails]).map(M.normEmail).filter(Boolean);
+    const overrides = Object.assign({}, M.state.rsvpOverrides);
+    const cleanComment = String(comment || '').trim().slice(0, 240);
+    const now = new Date().toISOString();
+
+    normEmails.forEach(em => {
+      overrides[`${eventId}_${em}`] = {
+        status: newStatus,
+        comment: newStatus === 'declined' || newStatus === 'tentative' ? cleanComment : '',
+        updatedAt: now
+      };
+    });
+
+    if (ev && Array.isArray(ev.attendees)) {
+      ev.attendees.forEach(a => {
+        if (normEmails.includes(M.normEmail(a.email))) {
+          a.responseStatus = newStatus;
+          a.status = newStatus;
+          a.comment = newStatus === 'declined' || newStatus === 'tentative' ? cleanComment : '';
+        }
+      });
+    }
+
+    M.state.rsvpOverrides = overrides;
+    await M.saveBureauData({ rsvpOverrides: overrides, events: M.state.events });
+    M.renderCurrentView();
+  };
+
+  M.submitRsvpChangeRequest = async function (ev, requestedStatus, reason) {
+    if (!M.state.email || !ev) return;
+    const myContact = M.findMyContact();
+    const doc = {
+      eventId: String(ev.id || '').slice(0, 200),
+      eventTitle: String(ev.summary || 'דיון').slice(0, 200),
+      eventStart: String(ev.start || '').slice(0, 60),
+      requesterEmail: M.state.email,
+      requesterName: String(myContact ? M.contactFullName(myContact) : M.state.displayName || M.state.email).slice(0, 120),
+      requesterRole: String(myContact ? myContact.role : '').slice(0, 120),
+      requestedStatus: requestedStatus, // 'accepted' | 'declined' | 'tentative'
+      reason: String(reason || '').trim().slice(0, 300),
+      status: 'pending',
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    await db.collection('rsvp_change_requests').add(doc);
+    M.toast('בקשת שינוי הסטטוס נשלחה לרל״ש ✓');
+  };
+
+  M.resolveRsvpChangeRequest = async function (reqId, approve) {
+    if (M.state.role !== 'admin') return;
+    const req = M.state.rsvpChangeRequests.find(r => r.id === reqId);
+    if (!req) return;
+    if (approve) {
+      const targetEmails = [M.normEmail(req.requesterEmail)];
+      const matched = M.findContactForAttendee({ email: req.requesterEmail, displayName: req.requesterName });
+      if (matched) {
+        if (matched.email) targetEmails.push(M.normEmail(matched.email));
+        if (matched.workEmail) targetEmails.push(M.normEmail(matched.workEmail));
+      }
+      const uniqueEmails = Array.from(new Set(targetEmails.filter(Boolean)));
+      const finalStatus = req.requestedStatus === 'tentative' ? 'declined' : req.requestedStatus;
+      const finalComment = req.requestedStatus === 'tentative'
+        ? ('שולח נציג' + (req.reason ? ': ' + req.reason : ''))
+        : (req.reason || '');
+
+      // Ensure attendee exists on the event
+      const ev = M.state.events.find(e => e.id === req.eventId);
+      if (ev) {
+        if (!Array.isArray(ev.attendees)) ev.attendees = [];
+        const exists = ev.attendees.some(a => uniqueEmails.includes(M.normEmail(a.email)));
+        if (!exists && uniqueEmails[0]) {
+          ev.attendees.push({
+            email: uniqueEmails[0],
+            displayName: req.requesterName,
+            name: req.requesterName,
+            responseStatus: finalStatus,
+            status: finalStatus,
+            comment: finalComment
+          });
+        }
+      }
+      await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
+    }
+
+    await db.collection('rsvp_change_requests').doc(reqId).update({
+      status: approve ? 'approved' : 'rejected',
+      resolvedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    M.toast(approve ? 'הבקשה אושרה והסטטוס עודכן לצמיתות ✓' : 'הבקשה נדחתה');
+  };
+
+  // ==================== EVENT CATEGORIES, ZOOM, CONFLICTS & ICS ====================
+  M.classifyEvent = function (ev) {
+    const txt = `${ev.summary || ''} ${ev.description || ''} ${ev.location || ''}`.toLowerCase();
+    if (ev.category && ['training', 'meeting', 'operational', 'ceremony', 'birthday', 'zoom', 'closed'].includes(ev.category)) {
+      return ev.category;
+    }
+    if (/יום הולדת|יומולדת|מזל טוב/.test(txt)) return 'birthday';
+    if (/zoom\.us|זום|zoom/.test(txt)) return 'zoom';
+    if (/אימון|תרגיל|בוחן|מטווח|הכשרה|גיבוש/.test(txt)) return 'training';
+    if (/תע״מ|תע"מ|מבצעי|קו |חמ״ל|כוננות|סיור גזרה/.test(txt)) return 'operational';
+    if (/טקס|אזכרה|הענקת דרגות|פרידה|החלפת/.test(txt)) return 'ceremony';
+    if (/סגור|אישי|בית עלמין|רפואי/.test(txt)) return 'closed';
+    return 'meeting';
+  };
+
+  M.CAT_LABELS = {
+    all: 'הכל',
+    meeting: 'דיונים',
+    training: 'אימונים',
+    operational: 'תע״מ ומבצעי',
+    ceremony: 'טקסים',
+    zoom: 'Zoom',
+    birthday: 'ימי הולדת',
+    closed: 'סגור/אישי'
+  };
+
+  M.extractZoomUrl = function (ev) {
+    const txt = `${ev.location || ''} ${ev.description || ''}`;
+    const m = txt.match(/https?:\/\/[^\s"'<>]*zoom\.us\/[^\s"'<>]+/i);
+    return m ? m[0] : '';
+  };
+
+  M.detectConflicts = function () {
+    const today = M.getTodayIsoIl();
+    const limit = M.addDaysIso(today, 30);
+    const timed = M.state.events
+      .filter(ev => !ev.allDay && ev.start && ev.end && String(ev.start).length > 10)
+      .filter(ev => {
+        const d = M.getEventDateIso(ev);
+        return d >= today && d <= limit;
+      })
+      .map(ev => ({
+        ev,
+        s: new Date(ev.start).getTime(),
+        e: new Date(ev.end).getTime(),
+        emails: new Set((ev.attendees || []).map(a => M.normEmail(a.email)).filter(em => em && !em.includes('187brigade'))),
+        roles: (String(ev.summary || '').match(/מח״ט|מח"ט|סמח״ט|סמח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד/g) || []).map(r => r.replace('"', '״'))
+      }))
+      .filter(x => !isNaN(x.s) && !isNaN(x.e) && x.e > x.s)
+      .sort((a, b) => a.s - b.s);
+
+    const conflicts = [];
+    for (let i = 0; i < timed.length; i++) {
+      for (let j = i + 1; j < timed.length; j++) {
+        if (timed[j].s >= timed[i].e) break;
+        const sharedPeople = [];
+        timed[i].emails.forEach(em => {
+          if (timed[j].emails.has(em)) {
+            const c = M.findContactForAttendee({ email: em });
+            sharedPeople.push(c ? (c.role || M.contactFullName(c)) : em);
+          }
+        });
+        const sharedRoles = timed[i].roles.filter(r => timed[j].roles.includes(r));
+        const reasons = Array.from(new Set([...sharedPeople, ...sharedRoles]));
+        if (reasons.length) {
+          conflicts.push({ a: timed[i].ev, b: timed[j].ev, reasons });
+        }
+      }
+    }
+    return conflicts;
+  };
+
+  M.exportIcs = function (eventsList, filename) {
+    const fmt = (iso, allDay) => {
+      if (allDay || String(iso).length <= 10) return String(iso).slice(0, 10).replace(/-/g, '');
+      const d = new Date(iso);
+      return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    };
+    const escIcs = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Relashon 187//Mobile v17//HE',
+      'CALSCALE:GREGORIAN',
+      'X-WR-CALNAME:יומן חטיבת יהונתן 187'
+    ];
+    (eventsList || []).forEach(ev => {
+      if (!ev.start) return;
+      const allDay = !!ev.allDay || String(ev.start).length <= 10;
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + escIcs(ev.id || 'ev-' + Math.random()));
+      lines.push('SUMMARY:' + escIcs(ev.summary || 'אירוע חטיבתי'));
+      lines.push((allDay ? 'DTSTART;VALUE=DATE:' : 'DTSTART:') + fmt(ev.start, allDay));
+      if (ev.end) lines.push((allDay ? 'DTEND;VALUE=DATE:' : 'DTEND:') + fmt(ev.end, allDay));
+      if (ev.location) lines.push('LOCATION:' + escIcs(ev.location));
+      if (ev.description) lines.push('DESCRIPTION:' + escIcs(ev.description));
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename || 'relashon-187-calendar.ics';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    M.toast('קובץ יומן (.ics) הורד ✓');
+  };
+
+  // ==================== TASKS ENGINE + END-OF-DAY DAILY PURGE ====================
+  M.isDailyAutoTask = function (tk) {
+    if (!tk) return false;
+    if (tk.isDailyTask === true) return true;
+    const t = String(tk.title || '');
+    return /תדריך בוקר|אישור לו״ז יומי|אישור לו"ז יומי|לו״ז יומי|לו"ז יומי/.test(t);
+  };
+
+  M.getTaskDateIso = function (tk) {
+    if (!tk) return '';
+    if (tk.dailyDate && /^\d{4}-\d{2}-\d{2}$/.test(tk.dailyDate)) return tk.dailyDate;
+    if (tk.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(tk.dueDate)) return tk.dueDate;
+    const m = String(tk.title || '').match(/(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?/);
+    if (m) {
+      const today = M.getTodayIsoIl();
+      const [ty, tm] = today.split('-').map(Number);
+      const dd = Number(m[1]), mm = Number(m[2]);
+      let yy = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : ty;
+      if (!m[3] && mm > tm + 6) yy = ty - 1;
+      return `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+    if (tk.createdAt) {
+      try {
+        const d = new Date(tk.createdAt);
+        if (!isNaN(d.getTime())) {
+          const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit'
+          }).formatToParts(d);
+          return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
+        }
+      } catch (e) {}
+    }
+    return '';
+  };
+
+  M.calculateTaskDueInfo = function (dueDate, completed) {
+    if (!dueDate) return { label: '', overdue: false, diffDays: 999 };
+    const today = M.getTodayIsoIl();
+    let iso = '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) iso = dueDate;
+    else {
+      const m = String(dueDate).match(/^(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?$/);
+      if (m) {
+        const [ty, tm] = today.split('-').map(Number);
+        const dd = Number(m[1]), mm = Number(m[2]);
+        let yy = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : ty;
+        if (!m[3] && mm < tm - 6) yy = ty + 1;
+        iso = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      }
+    }
+    if (!iso) return { label: dueDate, overdue: false, diffDays: 999 };
+    const t0 = new Date(today + 'T12:00:00Z').getTime();
+    const t1 = new Date(iso + 'T12:00:00Z').getTime();
+    const diff = Math.round((t1 - t0) / 86400000);
+    if (completed) return { label: `${iso.slice(8, 10)}/${iso.slice(5, 7)}`, overdue: false, diffDays: diff };
+    if (diff < 0) return { label: `באיחור ${Math.abs(diff)} ימים`, overdue: true, diffDays: diff };
+    if (diff === 0) return { label: 'היום', overdue: false, diffDays: 0 };
+    if (diff === 1) return { label: 'מחר', overdue: false, diffDays: 1 };
+    return { label: `${iso.slice(8, 10)}/${iso.slice(5, 7)} (בעוד ${diff} ימים)`, overdue: false, diffDays: diff };
+  };
+
+  M.purgeExpiredDailyTasks = async function (silent) {
+    if (M.state.role !== 'admin') return 0;
+    const today = M.getTodayIsoIl();
+    const before = M.state.tasks.length;
+    const kept = M.state.tasks.filter(tk => {
+      if (!M.isDailyAutoTask(tk)) return true;
+      const d = M.getTaskDateIso(tk);
+      return !d || d >= today;
+    });
+    const removed = before - kept.length;
+    if (removed > 0) {
+      M.state.tasks = kept;
+      await M.saveBureauData({ tasks: kept });
+      if (!silent) M.toast(`נוקו ${removed} משימות יומיות ישנות ✓`);
+    }
+    return removed;
+  };
+
+  M.scheduleMidnightPurge = function () {
+    if (M._midnightTimer) clearTimeout(M._midnightTimer);
+    try {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      }).formatToParts(now);
+      const h = Number(parts.find(p => p.type === 'hour').value);
+      const mi = Number(parts.find(p => p.type === 'minute').value);
+      const se = Number(parts.find(p => p.type === 'second').value);
+      const secToMidnight = (24 * 3600) - (h * 3600 + mi * 60 + se) + 10;
+      M._midnightTimer = setTimeout(async () => {
+        await M.purgeExpiredDailyTasks(false);
+        M.renderCurrentView();
+        M.scheduleMidnightPurge();
+      }, secToMidnight * 1000);
+    } catch (e) {}
+  };
+
+  M.buildDailyBriefingText = function (dateIso) {
+    const iso = dateIso || M.getTodayIsoIl();
+    const dayEvs = M.state.events
+      .filter(ev => M.getEventDateIso(ev) === iso)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    const lines = [`*📋 תדריך בוקר ולו״ז חטיבת יהונתן 187*`, `📅 ${M.formatHeDate(iso)}`, ''];
+    if (!dayEvs.length) {
+      lines.push('אין אירועים רשומים להיום ביומן.');
+    } else {
+      dayEvs.forEach(ev => {
+        const time = ev.allDay ? 'כל היום' : `${M.formatIsoClockIl(ev.start)}–${M.formatIsoClockIl(ev.end)}`;
+        lines.push(`• *${time}* — ${ev.summary || 'אירוע'}${ev.location ? ' (' + ev.location + ')' : ''}`);
+      });
+    }
+    return lines.join('\n');
+  };
+
+  M.triggerDailyBriefingTask = async function (copyToClip) {
+    if (M.state.role !== 'admin') return;
+    await M.purgeExpiredDailyTasks(true);
+    const today = M.getTodayIsoIl();
+    const shortD = `${today.slice(8, 10)}/${today.slice(5, 7)}`;
+    const briefing = M.buildDailyBriefingText(today);
+    const existing = M.state.tasks.find(tk => M.isDailyAutoTask(tk) && M.getTaskDateIso(tk) === today && /תדריך בוקר/.test(tk.title || ''));
+    if (existing) {
+      existing.notes = briefing;
+      existing.isDailyTask = true;
+      existing.dailyDate = today;
+    } else {
+      M.state.tasks.unshift({
+        id: Date.now(),
+        title: `תדריך בוקר ואישור לו״ז יומי (${shortD})`,
+        assignee: 'רל״ש',
+        priority: 'urgent',
+        dueDate: today,
+        notes: briefing,
+        isDailyTask: true,
+        dailyDate: today,
+        completed: false,
+        createdAt: new Date().toISOString()
+      });
+    }
+    await M.saveBureauData({ tasks: M.state.tasks });
+    if (copyToClip) await M.copyText(briefing, 'תדריך הבוקר עודכן והועתק לוואטסאפ ✓');
+    M.renderCurrentView();
+  };
+
+  // ==================== FIRESTORE SAVE & APPS SCRIPT SYNC ====================
+  M.cacheLocally = function () {
+    try {
+      const payload = {
+        savedAt: new Date().toISOString(),
+        role: M.state.role,
+        operationalMode: M.state.operationalMode,
+        contacts: M.state.contacts,
+        events: M.state.events,
+        rsvpOverrides: M.state.rsvpOverrides,
+        tasks: M.state.role === 'admin' ? M.state.tasks : []
+      };
+      localStorage.setItem('relashon_m_cache_v17', JSON.stringify(payload));
+    } catch (e) {}
+  };
+
+  M.loadLocalCache = function () {
+    try {
+      const raw = localStorage.getItem('relashon_m_cache_v17');
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.contacts)) M.state.contacts = d.contacts.map(M.normalizeContact).filter(Boolean);
+      if (Array.isArray(d.events)) M.state.events = d.events;
+      if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
+      if (Array.isArray(d.tasks) && M.state.role === 'admin') M.state.tasks = d.tasks;
+      if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
+      M.state.lastSyncedAt = d.savedAt || '';
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  M.saveBureauData = async function (partial) {
+    if (M.state.role !== 'admin') return;
+    const update = Object.assign({ lastUpdated: new Date().toISOString() }, partial);
+    M.cacheLocally();
+    try {
+      await db.collection('bureau_data').doc('state_187').set(update, { merge: true });
+      // Keep sanitized viewer mirror fresh whenever contacts/events/rsvpOverrides/operationalMode/cloudUrl change
+      if ('contacts' in partial || 'events' in partial || 'rsvpOverrides' in partial || 'operationalMode' in partial || 'cloudUrl' in partial) {
+        await db.collection('public_view').doc('state_187').set(M.buildPublicViewerMirror(), { merge: true });
+      }
+    } catch (e) {
+      console.error('saveBureauData error:', e);
+      M.toast('שגיאה בשמירה לענן — השינוי נשמר מקומית');
+    }
+  };
+
+  M.getIdToken = async function () {
+    if (!auth.currentUser) throw new Error('לא מחובר');
+    return await auth.currentUser.getIdToken();
+  };
+
+  M.postAppsScript = async function (action, payload) {
+    const url = M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '';
+    if (!url) throw new Error('כתובת Apps Script לא מוגדרת');
+    const idToken = await M.getIdToken();
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action, idToken }, payload || {}))
+    });
+    const data = await res.json();
+    if (data && data.status === 'error') throw new Error(data.error || 'שגיאת שרת');
+    return data;
+  };
+
+  M.syncLiveFromAppsScript = async function (manual) {
+    if (M.syncing || !navigator.onLine) {
+      if (manual && !navigator.onLine) M.toast('אין חיבור לרשת — עובד במצב שטח');
+      return;
+    }
+    const url = M.state.role === 'admin'
+      ? (M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '')
+      : (M.state.viewerSyncUrl || '');
+    if (!url) {
+      if (manual) M.toast('כתובת סנכרון ענן לא מוגדרת');
+      return;
+    }
+
+    M.syncing = true;
+    const icon = document.getElementById('mSyncIcon');
+    if (icon) icon.classList.add('m-spinning');
+
+    try {
+      const idToken = await M.getIdToken();
+      const action = M.state.role === 'admin' ? 'get_all' : 'get_viewer_bundle';
+      const sep = url.includes('?') ? '&' : '?';
+      const fullUrl = `${url}${sep}action=${action}&idToken=${encodeURIComponent(idToken)}${manual ? '&nocache=1' : ''}&_t=${Date.now()}`;
+      const res = await fetch(fullUrl);
+      const data = await res.json();
+      if (!data || data.status === 'error') throw new Error((data && data.error) || 'שגיאת סנכרון');
+
+      if (Array.isArray(data.contacts) && data.contacts.length) {
+        M.state.contacts = data.contacts.map(M.normalizeContact).filter(Boolean);
+      }
+      if (Array.isArray(data.events)) {
+        M.state.events = data.events;
+      }
+      M.state.lastSyncedAt = data.syncedAt || new Date().toISOString();
+      M.cacheLocally();
+
+      if (M.state.role === 'admin') {
+        await M.saveBureauData({
+          contacts: M.state.contacts,
+          events: M.state.events
+        });
+      }
+      M.renderCurrentView();
+      if (manual) M.toast('הנתונים סונכרנו בהצלחה ✓');
+    } catch (e) {
+      console.error('Sync error:', e);
+      if (manual) M.toast('שגיאה בסנכרון: ' + (e.message || 'נסה שוב'));
+    } finally {
+      M.syncing = false;
+      if (icon) icon.classList.remove('m-spinning');
+    }
+  };
+
+  // ==================== FIRESTORE REAL-TIME LISTENERS ====================
+  M.clearListeners = function () {
+    M.unsubs.forEach(fn => { try { fn(); } catch (e) {} });
+    M.unsubs = [];
+    M.intervals.forEach(id => clearInterval(id));
+    M.intervals = [];
+  };
+
+  M.upsertMyPresence = async function (extra) {
+    if (!M.state.email || !M.state.role) return;
+    try {
+      const payload = Object.assign({
+        email: M.state.email,
+        displayName: String(M.state.displayName || M.state.email.split('@')[0]).slice(0, 100),
+        role: M.state.role === 'admin' ? 'admin' : 'viewer',
+        lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+      }, extra || {});
+      await db.collection('user_profiles').doc(M.state.email).set(payload, { merge: true });
+    } catch (e) {}
+  };
+
+  M.startRealtimeListeners = function () {
+    M.clearListeners();
+    const isAdmin = M.state.role === 'admin';
+
+    // 1. Main brigade data (bureau_data for Admin, public_view for Viewer)
+    const mainDocRef = isAdmin
+      ? db.collection('bureau_data').doc('state_187')
+      : db.collection('public_view').doc('state_187');
+
+    let firstMainSnap = true;
+    M.unsubs.push(mainDocRef.onSnapshot(async snap => {
+      if (!snap.exists) return;
+      const d = snap.data() || {};
+      if (d.cloudUrl) {
+        M.state.cloudUrl = d.cloudUrl;
+        try { localStorage.setItem('relashon_cloud_url', d.cloudUrl); } catch (e) {}
+      }
+      if (d.viewerSyncUrl) M.state.viewerSyncUrl = d.viewerSyncUrl;
+      if (Array.isArray(d.contacts)) M.state.contacts = d.contacts.map(M.normalizeContact).filter(Boolean);
+      if (Array.isArray(d.events)) M.state.events = d.events;
+      if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
+      if (isAdmin && Array.isArray(d.tasks)) M.state.tasks = d.tasks;
+      if (isAdmin && Array.isArray(d.customTemplates)) M.state.customTemplates = d.customTemplates;
+      if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
+      M.state.lastSyncedAt = d.lastUpdated || new Date().toISOString();
+      M.cacheLocally();
+
+      if (firstMainSnap) {
+        firstMainSnap = false;
+        if (isAdmin) {
+          await M.purgeExpiredDailyTasks(true);
+          M.scheduleMidnightPurge();
+        }
+        M.syncLiveFromAppsScript(false);
+      }
+      M.renderCurrentView();
+      M.updateBadges();
+    }, err => {
+      console.warn('Main snapshot warning:', err);
+    }));
+
+    // 2. User profiles (avatars, statusText, online presence)
+    M.unsubs.push(db.collection('user_profiles').onSnapshot(snap => {
+      const map = {};
+      snap.forEach(doc => { map[doc.id] = doc.data(); });
+      M.state.profiles = map;
+      M.state.myProfile = map[M.state.email] || {};
+      if (M.state.myProfile.displayName) M.state.displayName = M.state.myProfile.displayName;
+      M.refreshUserHeader();
+    }, () => {}));
+
+    // 3. RSVP Change Requests
+    let firstRsvpReq = true;
+    const rsvpReqQuery = isAdmin
+      ? db.collection('rsvp_change_requests')
+      : db.collection('rsvp_change_requests').where('requesterEmail', '==', M.state.email);
+
+    M.unsubs.push(rsvpReqQuery.onSnapshot(snap => {
+      const list = [];
+      snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
+      list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+      const prevPendingIds = new Set(M.state.rsvpChangeRequests.filter(r => r.status === 'pending').map(r => r.id));
+      M.state.rsvpChangeRequests = list;
+
+      if (!firstRsvpReq && isAdmin) {
+        const newlyPending = list.filter(r => r.status === 'pending' && !prevPendingIds.has(r.id));
+        if (newlyPending.length) {
+          const r = newlyPending[0];
+          const stTxt = r.requestedStatus === 'accepted' ? 'מגיע' : r.requestedStatus === 'tentative' ? 'שולח נציג' : 'לא מגיע';
+          M.triggerNotification(
+            '📋 בקשת שינוי אישור הגעה',
+            `${r.requesterName} ביקש לעדכן ל"${stTxt}" ב-${r.eventTitle}`,
+            () => M.switchTab('rsvp')
+          );
+        }
+      }
+      firstRsvpReq = false;
+      M.updateBadges();
+      if (M.state.activeTab === 'rsvp') M.renderCurrentView();
+    }, () => {}));
+
+    // 4. Admin-only listeners: Access Requests & Site Ideas
+    if (isAdmin) {
+      let firstAcc = true;
+      M.unsubs.push(db.collection('access_requests').onSnapshot(snap => {
+        const list = [];
+        snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
+        const prevPending = M.state.accessRequests.filter(x => x.status === 'pending').length;
+        M.state.accessRequests = list;
+        const nowPending = list.filter(x => x.status === 'pending').length;
+        if (!firstAcc && nowPending > prevPending) {
+          M.triggerNotification('🔐 בקשת גישה חדשה', 'מפקד חדש מבקש אישור כניסה למערכת', () => M.openAccessControlSheet && M.openAccessControlSheet());
+        }
+        firstAcc = false;
+        M.updateBadges();
+      }, () => {}));
+
+      let firstIdeas = true;
+      M.unsubs.push(db.collection('site_ideas').onSnapshot(snap => {
+        const list = [];
+        snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
+        list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+        const prevNew = M.state.siteIdeas.filter(x => x.status === 'new').length;
+        M.state.siteIdeas = list;
+        const nowNew = list.filter(x => x.status === 'new').length;
+        if (!firstIdeas && nowNew > prevNew) {
+          const top = list.find(x => x.status === 'new');
+          M.triggerNotification('💡 רעיון / בקשה חדשה', `${top ? top.authorName + ': ' + top.title : 'התקבלה פנייה חדשה'}`, () => M.openIdeasSheet && M.openIdeasSheet());
+        }
+        firstIdeas = false;
+        M.updateBadges();
+      }, () => {}));
+    }
+
+    // 5. Presence heartbeat & background live sync + meeting alerts
+    M.upsertMyPresence();
+    M.intervals.push(setInterval(() => M.upsertMyPresence(), 180000));
+    M.intervals.push(setInterval(() => M.syncLiveFromAppsScript(false), 300000));
+    M.intervals.push(setInterval(() => M.runMeetingReminderCheck(), 60000));
+
+    // Start background chat unread watcher (implemented in m-extra.js)
+    if (typeof M.initChatWatcher === 'function') M.initChatWatcher();
+  };
+
+  M.runMeetingReminderCheck = function () {
+    const today = M.getTodayIsoIl();
+    const now = Date.now();
+    const notifiedKey = 'relashon_notified_' + today;
+    let notified = {};
+    try { notified = JSON.parse(localStorage.getItem(notifiedKey) || '{}'); } catch (e) {}
+
+    // 15-minute pre-meeting reminder
+    M.state.events.forEach(ev => {
+      if (ev.allDay || !ev.start || String(ev.start).length <= 10) return;
+      const startMs = new Date(ev.start).getTime();
+      const mins = (startMs - now) / 60000;
+      if (mins >= 1 && mins <= 16 && !notified[ev.id]) {
+        notified[ev.id] = true;
+        try { localStorage.setItem(notifiedKey, JSON.stringify(notified)); } catch (e) {}
+        const zoom = M.extractZoomUrl(ev) ? ' • 🎥 Zoom' : '';
+        M.triggerNotification(
+          `⏰ בעוד ${Math.round(mins)} דקות: ${ev.summary || 'דיון'}`,
+          `${M.formatIsoClockIl(ev.start)}${ev.location ? ' • ' + ev.location : ''}${zoom}`,
+          () => M.openEventSheet && M.openEventSheet(ev.id)
+        );
+      }
+    });
+  };
+
+  // ==================== AUTH FLOW ====================
+  function showAuthState(mode, errText, infoText) {
+    const screen = document.getElementById('mAuthScreen');
+    const shell = document.getElementById('mAppShell');
+    const load = document.getElementById('mAuthLoading');
+    const login = document.getElementById('mAuthLoginBox');
+    const pend = document.getElementById('mAuthPendingBox');
+    const errEl = document.getElementById('mAuthError');
+    const infoEl = document.getElementById('mAuthInfo');
+
+    if (mode === 'app') {
+      screen.classList.add('hidden');
+      shell.classList.remove('hidden');
+      return;
+    }
+    shell.classList.add('hidden');
+    screen.classList.remove('hidden');
+    load.classList.toggle('hidden', mode !== 'loading');
+    login.classList.toggle('hidden', mode !== 'login');
+    pend.classList.toggle('hidden', mode !== 'pending');
+
+    if (errText) { errEl.textContent = errText; errEl.classList.remove('hidden'); }
+    else errEl.classList.add('hidden');
+
+    if (infoText) { infoEl.textContent = infoText; infoEl.classList.remove('hidden'); }
+    else infoEl.classList.add('hidden');
+  }
+
+  async function resolveUserRole(user) {
+    showAuthState('loading');
+    const email = M.normEmail(user.email);
+    M.state.user = user;
+    M.state.email = email;
+    M.state.displayName = user.displayName || email.split('@')[0];
+
+    if (!user.emailVerified) {
+      try { await user.sendEmailVerification(); } catch (e) {}
+      await auth.signOut();
+      showAuthState('login', '', 'נשלח מייל אימות לכתובת שלך. אשר את הקישור במייל והתחבר שוב.');
+      return;
+    }
+
+    // 1. Check Admin via bureau_data/state_187
+    let isAdmin = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await db.collection('bureau_data').doc('state_187').get();
+        isAdmin = true;
+        break;
+      } catch (e) {
+        if (e && (e.code === 'permission-denied' || String(e.message).includes('permission'))) {
+          isAdmin = false;
+          break;
+        }
+        if (attempt === 2) {
+          // Offline fallback using verified cache
+          if (!navigator.onLine && localStorage.getItem('relashon_verified_uid') === user.uid) {
+            isAdmin = localStorage.getItem('relashon_verified_role') === 'admin';
+          }
+        }
+      }
+    }
+
+    if (isAdmin) {
+      enterAppWithRole('admin', user);
+      return;
+    }
+
+    // 2. Check Viewer approval in access_requests/{email}
+    try {
+      const reqRef = db.collection('access_requests').doc(email);
+      const snap = await reqRef.get();
+      if (!snap.exists) {
+        await reqRef.set({
+          email,
+          displayName: String(M.state.displayName).slice(0, 120),
+          status: 'pending',
+          requestedAt: new Date().toISOString()
+        });
+        showPendingScreen(email, 'pending');
+        return;
+      }
+      const d = snap.data() || {};
+      if (d.status === 'approved') {
+        enterAppWithRole('viewer', user);
+      } else {
+        showPendingScreen(email, d.status || 'pending');
+      }
+    } catch (e) {
+      if (!navigator.onLine && localStorage.getItem('relashon_verified_uid') === user.uid && localStorage.getItem('relashon_verified_role') === 'viewer') {
+        enterAppWithRole('viewer', user);
+        return;
+      }
+      showAuthState('login', 'שגיאה בבדיקת ההרשאה. בדוק חיבור אינטרנט ונסה שוב.');
+    }
+  }
+
+  function showPendingScreen(email, status) {
+    document.getElementById('mPendingEmailBadge').textContent = email;
+    document.getElementById('mPendingIcon').textContent = status === 'rejected' ? '⛔' : '⏳';
+    document.getElementById('mPendingTitle').textContent = status === 'rejected' ? 'הגישה לא אושרה' : 'ממתין לאישור רל״ש';
+    document.getElementById('mPendingDesc').textContent = status === 'rejected'
+      ? 'בקשת הגישה שלך נדחתה. פנה לרל״ש חטיבת יהונתן 187 לבירור.'
+      : 'בקשת הגישה שלך נשלחה לרל״ש החטיבה. ברגע שתאושר לחץ על "בדוק אם אושרתי".';
+    showAuthState('pending');
+  }
+
+  function enterAppWithRole(role, user) {
+    M.state.role = role;
+    try {
+      localStorage.setItem('relashon_verified_uid', user.uid);
+      localStorage.setItem('relashon_verified_role', role);
+    } catch (e) {}
+
+    document.body.classList.toggle('is-admin', role === 'admin');
+    document.body.classList.toggle('is-viewer', role !== 'admin');
+    document.querySelectorAll('.m-admin-only').forEach(el => {
+      el.classList.toggle('hidden', role !== 'admin');
+    });
+
+    M.loadLocalCache();
+    M.refreshUserHeader();
+    showAuthState('app');
+    M.startRealtimeListeners();
+    M.switchTab('overview', true);
+  }
+
+  M.signOut = async function () {
+    M.clearListeners();
+    try {
+      ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url'].forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
+    M.state.role = null;
+    M.state.contacts = [];
+    M.state.events = [];
+    M.state.tasks = [];
+    M.closeDrawer();
+    M.closeSheet();
+    await auth.signOut();
+    showAuthState('login');
+  };
+
+  // ==================== NAVIGATION, HEADER, DRAWER & SHEETS ====================
+  M.refreshUserHeader = function () {
+    const name = M.state.displayName || M.state.email.split('@')[0] || 'משתמש';
+    const roleLbl = M.state.role === 'admin' ? '👑 רל״ש (מנהל)' : '👁️ צופה מאושר';
+    const dName = document.getElementById('mDrawerName');
+    const dRole = document.getElementById('mDrawerRole');
+    const dAv = document.getElementById('mDrawerAvatar');
+    if (dName) dName.textContent = name;
+    if (dRole) dRole.textContent = roleLbl;
+    if (dAv) {
+      const av = M.state.myProfile && M.state.myProfile.avatarData;
+      if (av && (/^data:image\//.test(av) || /^https:\/\//.test(av))) {
+        dAv.innerHTML = `<img src="${M.esc(av)}" alt="" />`;
+      } else {
+        dAv.textContent = name.charAt(0).toUpperCase() || '👤';
+      }
+    }
+  };
+
+  M.updateBadges = function () {
+    const isAdmin = M.state.role === 'admin';
+    const pendingRsvp = isAdmin ? M.state.rsvpChangeRequests.filter(r => r.status === 'pending').length : 0;
+    const pendingAccess = isAdmin ? M.state.accessRequests.filter(r => r.status === 'pending').length : 0;
+    const newIdeas = isAdmin ? M.state.siteIdeas.filter(i => i.status === 'new').length : 0;
+    const chatUnread = M.state.chatUnreadCount || 0;
+
+    const setBadge = (id, n) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (n > 0) { el.textContent = n > 99 ? '99+' : String(n); el.classList.remove('hidden'); }
+      else el.classList.add('hidden');
+    };
+    setBadge('mRsvpNavBadge', pendingRsvp);
+    setBadge('mChatBadge', chatUnread);
+    setBadge('mMenuBadge', pendingAccess + newIdeas);
+  };
+
+  const TAB_TITLES = {
+    overview: ['רל״שון 187', 'חטיבת יהונתן • מסך ראשי'],
+    calendar: ['יומן חטיבתי', 'לוח זמנים ואירועים'],
+    rsvp: ['אישורי הגעה', 'מעקב התייצבות לדיונים'],
+    tasks: ['משימות לשכה', 'ניהול שוטף ותדריכים'],
+    phonebook: ['אלפון מפקדים', 'סגל חטיבת יהונתן 187'],
+    templates: ['תבניות WhatsApp', 'בניית הודעות לשכה']
+  };
+
+  M.switchTab = function (tab, skipScroll) {
+    if ((tab === 'tasks' || tab === 'templates') && M.state.role !== 'admin') {
+      tab = 'overview';
+    }
+    M.state.activeTab = tab;
+    document.querySelectorAll('.m-nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    const pair = TAB_TITLES[tab] || TAB_TITLES.overview;
+    const hTitle = document.getElementById('mHeaderTitle');
+    const hSub = document.getElementById('mHeaderSub');
+    if (hTitle) hTitle.textContent = pair[0];
+    if (hSub) hSub.textContent = pair[1];
+
+    M.renderCurrentView();
+    if (!skipScroll) {
+      const main = document.getElementById('mMain');
+      if (main) main.scrollTop = 0;
+    }
+  };
+
+  M.renderCurrentView = function () {
+    const main = document.getElementById('mMain');
+    if (!main || !M.state.role) return;
+    const fn = M.renderers[M.state.activeTab];
+    if (typeof fn === 'function') fn(main);
+  };
+
+  // ==================== SHEET & DRAWER WITH HARDWARE BACK ====================
+  let _overlayStack = [];
+  function pushOverlay(kind) {
+    _overlayStack.push(kind);
+    try { history.pushState({ relashonOverlay: kind }, ''); } catch (e) {}
+  }
+
+  M.openSheet = function (opts) {
+    const bd = document.getElementById('mSheetBackdrop');
+    const sh = document.getElementById('mSheet');
+    const title = document.getElementById('mSheetTitle');
+    const sub = document.getElementById('mSheetSub');
+    const body = document.getElementById('mSheetBody');
+    const foot = document.getElementById('mSheetFooter');
+    title.textContent = opts.title || '';
+    if (opts.sub) { sub.textContent = opts.sub; sub.classList.remove('hidden'); }
+    else sub.classList.add('hidden');
+    body.innerHTML = opts.html || '';
+    body.scrollTop = 0;
+    if (opts.footerHtml) { foot.innerHTML = opts.footerHtml; foot.classList.remove('hidden'); }
+    else { foot.innerHTML = ''; foot.classList.add('hidden'); }
+
+    bd.classList.remove('hidden');
+    sh.classList.remove('hidden');
+    if (!_overlayStack.includes('sheet')) pushOverlay('sheet');
+    if (typeof opts.onMount === 'function') opts.onMount(body, foot);
+  };
+
+  M.closeSheet = function () {
+    document.getElementById('mSheetBackdrop').classList.add('hidden');
+    document.getElementById('mSheet').classList.add('hidden');
+    _overlayStack = _overlayStack.filter(x => x !== 'sheet');
+  };
+
+  M.openDrawer = function () {
+    if (typeof M.renderDrawerContent === 'function') M.renderDrawerContent();
+    document.getElementById('mDrawerBackdrop').classList.remove('hidden');
+    document.getElementById('mDrawer').classList.remove('hidden');
+    if (!_overlayStack.includes('drawer')) pushOverlay('drawer');
+  };
+
+  M.closeDrawer = function () {
+    document.getElementById('mDrawerBackdrop').classList.add('hidden');
+    document.getElementById('mDrawer').classList.add('hidden');
+    _overlayStack = _overlayStack.filter(x => x !== 'drawer');
+  };
+
+  M.registerOverlay = function (kind) {
+    if (!_overlayStack.includes(kind)) pushOverlay(kind);
+  };
+
+  M.unregisterOverlay = function (kind) {
+    _overlayStack = _overlayStack.filter(x => x !== kind);
+  };
+
+  // ==================== DARK MODE & OPS MODE ====================
+  M.toggleDarkMode = function () {
+    const isDark = document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem('relashon_dark_mode', isDark ? 'true' : 'false'); } catch (e) {}
+    const btn = document.getElementById('mDrawerDarkBtn');
+    if (btn) btn.textContent = isDark ? '☀️ מצב בהיר' : '🌙 מצב כהה';
+  };
+
+  M.applyOpsModeUI = function (active) {
+    M.state.operationalMode = !!active;
+    document.body.classList.toggle('ops-mode', !!active);
+    const banner = document.getElementById('mOpsBanner');
+    const exitBtn = document.getElementById('mOpsBannerExit');
+    if (banner) banner.classList.toggle('hidden', !active);
+    if (exitBtn) exitBtn.classList.toggle('hidden', M.state.role !== 'admin');
+  };
+
+  M.toggleOpsMode = async function () {
+    if (M.state.role !== 'admin') return;
+    const next = !M.state.operationalMode;
+    M.applyOpsModeUI(next);
+    await M.saveBureauData({ operationalMode: next });
+    M.toast(next ? '🛡️ מצב חמ״ל הופעל לכלל המשתמשים' : 'מצב חמ״ל כובה');
+  };
+
+  // ==================== YONATAN GAME 2.0 LAZY LOADER ====================
+  let _gameLoaded = false;
+  let _gameLoading = null;
+  function loadGameAndCall(fnName, args) {
+    if (_gameLoaded && typeof window[fnName] === 'function') {
+      return window[fnName].apply(window, args);
+    }
+    if (!_gameLoading) {
+      _gameLoading = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = './yonatan-game.js?v=' + APP_VERSION;
+        sc.onload = () => { _gameLoaded = true; resolve(); };
+        sc.onerror = reject;
+        document.body.appendChild(sc);
+      });
+    }
+    _gameLoading.then(() => {
+      if (typeof window[fnName] === 'function') window[fnName].apply(window, args);
+    }).catch(() => M.toast('שגיאה בטעינת המשחק'));
+  }
+
+  ['openYonatanGameModal', 'switchYonatanGameMode', 'startYonatanGame', 'closeYonatanGameModal', 'toggleYonatanGamePause', 'toggleYonatanGameSound', 'triggerYonatanGameUlt'].forEach(fn => {
+    window[fn] = function () { return loadGameAndCall(fn, Array.prototype.slice.call(arguments)); };
+  });
+
+  // ==================== SERVICE WORKER & OFFLINE FIELD MODE ====================
+  function initServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js?v=' + APP_VERSION).then(reg => {
+      M.swReg = reg;
+      const showUpdate = worker => {
+        M.swWaiting = worker;
+        const b = document.getElementById('mSwUpdateBanner');
+        if (b) b.classList.remove('hidden');
+      };
+      if (reg.waiting) showUpdate(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
+        });
+      });
+    }).catch(() => {});
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (M._reloadingSw) return;
+      M._reloadingSw = true;
+      location.reload();
+    });
+  }
+
+  function updateOfflineBanner() {
+    const b = document.getElementById('mOfflineBanner');
+    const t = document.getElementById('mOfflineText');
+    if (!b) return;
+    if (!navigator.onLine) {
+      const hhmm = M.state.lastSyncedAt ? M.formatIsoClockIl(M.state.lastSyncedAt) : '';
+      t.textContent = `📡 מצב שטח לא מקוון — מציג אלפון ולו״ז שמורים${hhmm ? ' • עודכן ' + hhmm : ''}`;
+      b.classList.remove('hidden');
+    } else {
+      b.classList.add('hidden');
+    }
+  }
+
+  // ==================== BOOTSTRAP DOM WIRING ====================
+  function bootstrap() {
+    M.state.calDate = M.getTodayIsoIl();
+    initServiceWorker();
+    updateOfflineBanner();
+    window.addEventListener('online', () => {
+      updateOfflineBanner();
+      M.toast('חזרת לחיבור — מסנכרן נתונים...');
+      M.syncLiveFromAppsScript(false);
+    });
+    window.addEventListener('offline', updateOfflineBanner);
+
+    // Hardware Back Button support
+    window.addEventListener('popstate', () => {
+      if (!document.getElementById('mSheet').classList.contains('hidden')) {
+        M.closeSheet();
+      } else if (!document.getElementById('mDrawer').classList.contains('hidden')) {
+        M.closeDrawer();
+      } else if (!document.getElementById('mChatOverlay').classList.contains('hidden') && M.closeChatOverlay) {
+        M.closeChatOverlay();
+      }
+    });
+
+    // Auth controls
+    document.getElementById('mAuthCrestBtn').addEventListener('click', () => window.openYonatanGameModal('defense'));
+    document.getElementById('mAuthSwitchDesktopBtn').addEventListener('click', () => {
+      try { sessionStorage.setItem('relashon_force_desktop', '1'); } catch (e) {}
+      location.href = './index.html?desktop=1';
+    });
+
+    document.getElementById('mGoogleSignInBtn').addEventListener('click', async () => {
+      showAuthState('login');
+      try {
+        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        await auth.signInWithPopup(provider);
+      } catch (e) {
+        const code = e && e.code ? e.code : '';
+        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+          showAuthState('login', 'חלון Google נחסם באפליקציית מסך הבית — התחבר עם אימייל וסיסמה למטה (או לחץ "שכחתי / הגדר סיסמה").');
+        } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+          showAuthState('login', 'שגיאה בכניסה עם Google: ' + (e.message || code));
+        }
+      }
+    });
+
+    document.getElementById('mTogglePassBtn').addEventListener('click', () => {
+      const inp = document.getElementById('mLoginPass');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('mEmailLoginForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = document.getElementById('mLoginEmail').value.trim();
+      const pass = document.getElementById('mLoginPass').value;
+      if (!email || !pass) return;
+      showAuthState('loading');
+      try {
+        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        await auth.signInWithEmailAndPassword(email, pass);
+      } catch (err) {
+        showAuthState('login', 'אימייל או סיסמה שגויים. ניתן ללחוץ על "שכחתי / הגדר סיסמה".');
+      }
+    });
+
+    document.getElementById('mResetPassBtn').addEventListener('click', async () => {
+      const email = document.getElementById('mLoginEmail').value.trim();
+      if (!email) {
+        showAuthState('login', 'הזן תחילה את כתובת האימייל שלך בשדה למעלה.');
+        return;
+      }
+      try {
+        await auth.sendPasswordResetEmail(email);
+        showAuthState('login', '', 'נשלח מייל להגדרת/איפוס סיסמה לכתובת ' + email);
+      } catch (err) {
+        showAuthState('login', 'לא ניתן לשלוח מייל איפוס: ' + (err.message || 'בדוק כתובת'));
+      }
+    });
+
+    document.getElementById('mRecheckApprovalBtn').addEventListener('click', () => {
+      if (auth.currentUser) resolveUserRole(auth.currentUser);
+    });
+    document.getElementById('mPendingSignOutBtn').addEventListener('click', () => M.signOut());
+
+    // App shell controls
+    document.querySelectorAll('.m-nav-item').forEach(btn => {
+      btn.addEventListener('click', () => M.switchTab(btn.dataset.tab));
+    });
+    document.getElementById('mMenuBtn').addEventListener('click', () => M.openDrawer());
+    document.getElementById('mDrawerClose').addEventListener('click', () => M.closeDrawer());
+    document.getElementById('mDrawerBackdrop').addEventListener('click', () => M.closeDrawer());
+    document.getElementById('mSheetClose').addEventListener('click', () => M.closeSheet());
+    document.getElementById('mSheetBackdrop').addEventListener('click', () => M.closeSheet());
+    document.getElementById('mSyncBtn').addEventListener('click', () => M.syncLiveFromAppsScript(true));
+    document.getElementById('mOpsToggleBtn').addEventListener('click', () => M.toggleOpsMode());
+    document.getElementById('mOpsBannerExit').addEventListener('click', () => M.toggleOpsMode());
+    document.getElementById('mQuickSearchBtn').addEventListener('click', () => M.openQuickSearch && M.openQuickSearch());
+    document.getElementById('mChatBtn').addEventListener('click', () => M.openChatOverlay && M.openChatOverlay());
+    document.getElementById('mLiveAlertClose').addEventListener('click', () => document.getElementById('mLiveAlert').classList.add('hidden'));
+    document.getElementById('mLiveAlertClick').addEventListener('click', () => {
+      document.getElementById('mLiveAlert').classList.add('hidden');
+      if (M.alertAction) M.alertAction();
+    });
+    document.getElementById('mSwReloadBtn').addEventListener('click', () => {
+      if (M.swWaiting) M.swWaiting.postMessage({ type: 'SKIP_WAITING' });
+      else location.reload();
+    });
+
+    const darkBtn = document.getElementById('mDrawerDarkBtn');
+    darkBtn.textContent = document.documentElement.classList.contains('dark') ? '☀️ מצב בהיר' : '🌙 מצב כהה';
+    darkBtn.addEventListener('click', () => M.toggleDarkMode());
+    document.getElementById('mDrawerDesktopBtn').addEventListener('click', () => {
+      try { sessionStorage.setItem('relashon_force_desktop', '1'); } catch (e) {}
+      location.href = './index.html?desktop=1';
+    });
+    document.getElementById('mDrawerSignOutBtn').addEventListener('click', () => M.signOut());
+
+    // Start Auth Listener
+    auth.onAuthStateChanged(user => {
+      if (!user) {
+        M.clearListeners();
+        showAuthState('login');
+      } else {
+        resolveUserRole(user);
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);
+  else bootstrap();
+})();

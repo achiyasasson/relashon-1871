@@ -1,0 +1,1583 @@
+/* ==========================================================================
+   Relashon 187 — Mobile Core Views (v17.0.0)
+   Tabs: Overview, Calendar, RSVP, Phonebook, Tasks + their Bottom Sheets.
+   ========================================================================== */
+
+(function () {
+  'use strict';
+  const M = window.M;
+  if (!M) return;
+
+  // ==================== SHARED EVENT CARD RENDERER ====================
+  function renderEventCardHtml(ev) {
+    const cat = M.classifyEvent(ev);
+    const timeStart = ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start);
+    const timeEnd = ev.allDay ? '' : M.formatIsoClockIl(ev.end);
+    const zoom = M.extractZoomUrl(ev);
+    const atts = M.unifyAttendees(ev);
+    const acc = atts.filter(a => a.status === 'accepted').length;
+    return `
+      <button type="button" class="m-ev-card cat-${M.esc(cat)}" data-open-ev="${M.esc(ev.id)}">
+        <div class="m-ev-time">
+          <strong>${M.esc(timeStart)}</strong>
+          ${timeEnd ? `<span>${M.esc(timeEnd)}</span>` : ''}
+        </div>
+        <div class="m-ev-body">
+          <div class="m-ev-title">${M.esc(ev.summary || 'אירוע ללא כותרת')}</div>
+          <div class="m-ev-meta">
+            ${ev.location ? `<span>📍 ${M.esc(ev.location)}</span>` : ''}
+            ${zoom ? `<span class="m-tag m-tag-blue">🎥 Zoom</span>` : ''}
+            ${atts.length ? `<span class="m-tag m-tag-emerald">✓ ${acc}/${atts.length}</span>` : ''}
+          </div>
+        </div>
+      </button>`;
+  }
+
+  function wireEventCards(root) {
+    root.querySelectorAll('[data-open-ev]').forEach(btn => {
+      btn.addEventListener('click', () => M.openEventSheet(btn.dataset.openEv));
+    });
+  }
+
+  // ==================== 1. OVERVIEW TAB ====================
+  M.renderers.overview = function (main) {
+    const s = M.state;
+    const isAdmin = s.role === 'admin';
+    const today = M.getTodayIsoIl();
+    const hour = Number(M.getNowClockIl().split(':')[0] || 12);
+    const greet = hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
+    const firstName = String(s.displayName || '').split(' ')[0] || 'מפקד';
+
+    const todayEvs = s.events
+      .filter(ev => M.getEventDateIso(ev) === today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+    const nowMs = Date.now();
+    const upcomingWithAtts = s.events
+      .filter(ev => {
+        const d = M.getEventDateIso(ev);
+        if (d < today) return false;
+        if (!ev.allDay && ev.end && new Date(ev.end).getTime() < nowMs) return false;
+        return M.unifyAttendees(ev).length > 0;
+      })
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+    const nextMeeting = upcomingWithAtts[0] || null;
+    const nextAtts = nextMeeting ? M.unifyAttendees(nextMeeting) : [];
+    const nextAcc = nextAtts.filter(a => a.status === 'accepted').length;
+    const nextDec = nextAtts.filter(a => a.status === 'declined' || a.status === 'tentative').length;
+    const nextPct = nextAtts.length ? Math.round((nextAcc / nextAtts.length) * 100) : 0;
+
+    const pendingTasks = isAdmin ? s.tasks.filter(t => !t.completed).length : 0;
+    const pendingRsvpReqs = isAdmin ? s.rsvpChangeRequests.filter(r => r.status === 'pending').length : 0;
+    const conflicts = M.detectConflicts();
+
+    // Upcoming birthday (next 14 days)
+    const bdayLimit = M.addDaysIso(today, 14);
+    const nextBday = s.events
+      .filter(ev => M.classifyEvent(ev) === 'birthday')
+      .filter(ev => { const d = M.getEventDateIso(ev); return d >= today && d <= bdayLimit; })
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)))[0] || null;
+
+    const dow = M.getDayOfWeekIso(today);
+    const shabbatBadge = (dow === 4 || dow === 5) ? '<span class="m-tag m-tag-amber">🕯️ אוטוטו שבת</span>' : '';
+
+    main.innerHTML = `
+      <div class="m-stack">
+        <!-- Hero -->
+        <section class="m-hero">
+          <div class="m-hero-top">
+            <div>
+              <h1 class="m-hero-greet">${greet}, ${M.esc(firstName)} 👋</h1>
+              <div class="m-hero-date">${M.esc(M.formatHeDate(today))}</div>
+              <div class="m-hero-date">${M.esc(M.getHebrewCalendarDate(today))} ${shabbatBadge}</div>
+            </div>
+            <div class="m-hero-clock" id="mOverviewClock">${M.esc(M.getNowClockIl())}</div>
+          </div>
+          <div class="m-hero-actions">
+            <button type="button" class="m-hero-btn" id="mOvQuickSearch">🔍 חיפוש מהיר</button>
+            <button type="button" class="m-hero-btn" id="mOvPrintBrief">🖨️ תדריך PDF</button>
+            ${conflicts.length ? `<button type="button" class="m-hero-btn" id="mOvConflicts">⚠️ ${conflicts.length} חפיפות</button>` : ''}
+            ${isAdmin ? `<button type="button" class="m-hero-btn" id="mOvTemplates">💬 תבניות WA</button>` : ''}
+            ${isAdmin ? `<button type="button" class="m-hero-btn" id="mOvDailyBrief">☀️ תדריך בוקר</button>` : ''}
+          </div>
+        </section>
+
+        <!-- Pending Admin RSVP Change Requests Alert -->
+        ${pendingRsvpReqs > 0 ? `
+          <button type="button" class="m-card m-card-tight m-row-between" id="mOvRsvpReqAlert" style="border-color:var(--amber);background:var(--amber-soft);text-align:right">
+            <div>
+              <strong>📋 ${pendingRsvpReqs} בקשות שינוי אישור הגעה ממתינות</strong>
+              <div class="m-subtle">לחץ לאישור או דחייה במסך אישורי הגעה</div>
+            </div>
+            <span class="m-tag m-tag-amber">טפל ←</span>
+          </button>
+        ` : ''}
+
+        <!-- KPI Strip -->
+        <div class="m-kpi-grid">
+          <button type="button" class="m-kpi" data-go-tab="calendar">
+            <div class="m-kpi-val" style="color:var(--primary)">${todayEvs.length}</div>
+            <div class="m-kpi-lbl">אירועים היום</div>
+          </button>
+          <button type="button" class="m-kpi" data-go-tab="${isAdmin ? 'tasks' : 'rsvp'}">
+            <div class="m-kpi-val" style="color:${isAdmin ? 'var(--amber)' : 'var(--emerald)'}">${isAdmin ? pendingTasks : (nextAtts.length ? nextPct + '%' : '—')}</div>
+            <div class="m-kpi-lbl">${isAdmin ? 'משימות פתוחות' : 'התייצבות קרובה'}</div>
+          </button>
+          <button type="button" class="m-kpi" data-go-tab="phonebook">
+            <div class="m-kpi-val" style="color:var(--emerald)">${s.contacts.length}</div>
+            <div class="m-kpi-lbl">אנשי סגל</div>
+          </button>
+        </div>
+
+        <!-- Today's Agenda -->
+        <section class="m-card">
+          <div class="m-card-header">
+            <h2 class="m-section-title">📅 יומן החטיבה • היום</h2>
+            <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" data-go-tab="calendar">ליומן המלא</button>
+          </div>
+          ${todayEvs.length ? `<div class="m-stack-sm">${todayEvs.map(renderEventCardHtml).join('')}</div>`
+            : `<div class="m-empty"><div class="m-empty-ico">🌤️</div><strong>יום שקט ביומן</strong>אין אירועים מתוכננים להיום</div>`}
+        </section>
+
+        <!-- Next Meeting RSVP Widget -->
+        ${nextMeeting ? `
+          <section class="m-card">
+            <div class="m-card-header">
+              <h2 class="m-section-title">✅ הדיון הקרוב ואישורי הגעה</h2>
+              <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mOvOpenNextRsvp">פתח אישורים</button>
+            </div>
+            <div class="m-stack-sm">
+              <div style="font-weight:800;font-size:15px">${M.esc(nextMeeting.summary)}</div>
+              <div class="m-subtle">${M.esc(M.formatHeShort(M.getEventDateIso(nextMeeting)))} • ${M.esc(M.formatIsoClockIl(nextMeeting.start))}${nextMeeting.location ? ' • ' + M.esc(nextMeeting.location) : ''}</div>
+              <div class="m-row-between" style="font-size:12.5px;font-weight:700">
+                <span style="color:var(--emerald)">✓ ${nextAcc} אישרו (${nextPct}%)</span>
+                <span style="color:var(--text-3)">⏳ ${nextAtts.length - nextAcc - nextDec} ממתינים</span>
+                <span style="color:var(--red)">✗ ${nextDec} דחו</span>
+              </div>
+              <div class="m-progress">
+                <div class="m-progress-green" style="width:${(nextAcc / nextAtts.length) * 100}%"></div>
+                <div class="m-progress-red" style="width:${(nextDec / nextAtts.length) * 100}%"></div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- Upcoming Birthday Callout (hidden in Ops Mode) -->
+        ${nextBday ? `
+          <section class="m-card m-ops-hide" style="border-color:var(--pink);background:var(--pink-soft)">
+            <div class="m-row-between">
+              <div>
+                <div style="font-weight:800;font-size:14.5px">🎂 יום הולדת קרוב!</div>
+                <div style="font-weight:700;margin-top:2px">${M.esc(nextBday.summary)}</div>
+                <div class="m-subtle">${M.esc(M.formatHeDate(M.getEventDateIso(nextBday)))}</div>
+              </div>
+              <button type="button" class="m-btn m-btn-primary m-btn-sm" id="mOvBdayWish">🎉 ברך</button>
+            </div>
+          </section>
+        ` : ''}
+      </div>
+    `;
+
+    wireEventCards(main);
+    main.querySelectorAll('[data-go-tab]').forEach(b => b.addEventListener('click', () => M.switchTab(b.dataset.goTab)));
+    const qs = main.querySelector('#mOvQuickSearch'); if (qs) qs.addEventListener('click', () => M.openQuickSearch && M.openQuickSearch());
+    const pr = main.querySelector('#mOvPrintBrief'); if (pr) pr.addEventListener('click', () => M.openPrintCommandBrief && M.openPrintCommandBrief('day'));
+    const cf = main.querySelector('#mOvConflicts'); if (cf) cf.addEventListener('click', () => M.openConflictsSheet());
+    const tp = main.querySelector('#mOvTemplates'); if (tp) tp.addEventListener('click', () => M.switchTab('templates'));
+    const dbBtn = main.querySelector('#mOvDailyBrief'); if (dbBtn) dbBtn.addEventListener('click', () => M.triggerDailyBriefingTask(true));
+    const reqAlert = main.querySelector('#mOvRsvpReqAlert'); if (reqAlert) reqAlert.addEventListener('click', () => M.switchTab('rsvp'));
+    const nextRsvp = main.querySelector('#mOvOpenNextRsvp');
+    if (nextRsvp && nextMeeting) nextRsvp.addEventListener('click', () => { s.rsvpEventId = nextMeeting.id; M.switchTab('rsvp'); });
+    const bdayBtn = main.querySelector('#mOvBdayWish');
+    if (bdayBtn && nextBday) {
+      bdayBtn.addEventListener('click', () => {
+        const msg = `🎂 מזל טוב ענק לרגל ${nextBday.summary}! מאחלים בריאות, הצלחה ושמחה — חטיבת יהונתן 187 🫡🎉`;
+        window.open(M.waUrl('', msg), '_blank');
+      });
+    }
+  };
+
+  // ==================== 2. CALENDAR TAB ====================
+  function getFilteredCalEvents() {
+    const s = M.state;
+    const today = M.getTodayIsoIl();
+    const q = s.calSearch.trim().toLowerCase();
+    return s.events.filter(ev => {
+      if (!s.showPast && s.calView === 'agenda' && M.getEventDateIso(ev) < today) return false;
+      if (s.calCat !== 'all' && M.classifyEvent(ev) !== s.calCat) return false;
+      if (s.calPerson) {
+        const pe = s.calPerson.toLowerCase();
+        const inAtt = (ev.attendees || []).some(a => M.normEmail(a.email) === pe || String(a.displayName || '').toLowerCase().includes(pe));
+        const inTxt = `${ev.summary || ''} ${ev.description || ''}`.toLowerCase().includes(pe);
+        if (!inAtt && !inTxt) return false;
+      }
+      if (q) {
+        const hay = `${ev.summary || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  }
+
+  M.renderers.calendar = function (main) {
+    const s = M.state;
+    const isAdmin = s.role === 'admin';
+    const today = M.getTodayIsoIl();
+    if (!s.calDate) s.calDate = today;
+    const allFiltered = getFilteredCalEvents();
+    const conflicts = M.detectConflicts();
+
+    // Build 14-day horizontal strip around selected date
+    const stripStart = M.addDaysIso(s.calDate, -3);
+    const evDatesSet = new Set(allFiltered.map(M.getEventDateIso));
+    let stripHtml = '';
+    for (let i = 0; i < 14; i++) {
+      const iso = M.addDaysIso(stripStart, i);
+      const dow = M.getDayOfWeekIso(iso);
+      const cls = ['m-day-chip', iso === today ? 'today' : '', iso === s.calDate ? 'selected' : ''].join(' ');
+      stripHtml += `
+        <button type="button" class="${cls}" data-cal-day="${iso}">
+          <span class="m-day-chip-dow">${M.HE_DAYS_SHORT[dow]}</span>
+          <span class="m-day-chip-num">${Number(iso.slice(8, 10))}</span>
+          <span class="m-day-chip-dot" style="opacity:${evDatesSet.has(iso) ? 1 : 0}"></span>
+        </button>`;
+    }
+
+    // View body
+    let viewHtml = '';
+    if (s.calView === 'day') {
+      const dayEvs = allFiltered.filter(ev => M.getEventDateIso(ev) === s.calDate);
+      viewHtml = `
+        <div class="m-row-between">
+          <div style="font-weight:800;font-size:14.5px">${M.esc(M.formatHeDate(s.calDate))}</div>
+          <div class="m-row">
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalPrevDay">◀</button>
+            <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mCalTodayBtn">היום</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalNextDay">▶</button>
+          </div>
+        </div>
+        <div class="m-cal-strip">${stripHtml}</div>
+        ${dayEvs.length
+          ? `<div class="m-stack-sm">${dayEvs.map(renderEventCardHtml).join('')}</div>`
+          : `<div class="m-card m-empty"><div class="m-empty-ico">📅</div><strong>אין אירועים ביום זה</strong>${isAdmin ? 'לחץ על "+ דיון חדש" להוספה' : ''}</div>`}
+      `;
+    } else if (s.calView === 'week') {
+      const wkStart = M.getWeekStartIso(s.calDate);
+      const wkEnd = M.addDaysIso(wkStart, 6);
+      let daysHtml = '';
+      for (let i = 0; i < 7; i++) {
+        const iso = M.addDaysIso(wkStart, i);
+        const evs = allFiltered.filter(ev => M.getEventDateIso(ev) === iso);
+        daysHtml += `
+          <div class="m-card m-card-tight">
+            <div class="m-row-between" style="margin-bottom:${evs.length ? 8 : 0}px">
+              <strong style="color:${iso === today ? 'var(--primary)' : 'var(--text)'}">${M.esc(M.formatHeDate(iso))}</strong>
+              <span class="m-tag ${evs.length ? 'm-tag-blue' : 'm-tag-gray'}">${evs.length}</span>
+            </div>
+            ${evs.length ? `<div class="m-stack-sm">${evs.map(renderEventCardHtml).join('')}</div>` : ''}
+          </div>`;
+      }
+      viewHtml = `
+        <div class="m-row-between">
+          <strong style="font-size:13.5px">${M.esc(M.formatHeShort(wkStart))} – ${M.esc(M.formatHeShort(wkEnd))}</strong>
+          <div class="m-row">
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalPrevWk">◀ שבוע</button>
+            <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mCalTodayBtn">השבוע</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalNextWk">שבוע ▶</button>
+          </div>
+        </div>
+        <div class="m-stack-sm">${daysHtml}</div>
+      `;
+    } else if (s.calView === 'month') {
+      const [y, m] = s.calDate.split('-').map(Number);
+      const firstIso = `${y}-${String(m).padStart(2, '0')}-01`;
+      const startDow = M.getDayOfWeekIso(firstIso);
+      const gridStart = M.addDaysIso(firstIso, -startDow);
+      let cells = M.HE_DAYS_SHORT.map(d => `<div class="m-month-dow">${d}</div>`).join('');
+      for (let i = 0; i < 42; i++) {
+        const iso = M.addDaysIso(gridStart, i);
+        const inMonth = Number(iso.slice(5, 7)) === m;
+        const cnt = allFiltered.filter(ev => M.getEventDateIso(ev) === iso).length;
+        const dots = cnt ? `<div class="m-month-dots">${'<span class="m-month-dot"></span>'.repeat(Math.min(cnt, 4))}</div>` : '';
+        cells += `
+          <button type="button" class="m-month-cell ${inMonth ? '' : 'other-month'} ${iso === today ? 'today' : ''} ${iso === s.calDate ? 'selected' : ''}" data-cal-day="${iso}">
+            <span class="m-mono" style="font-size:13px;font-weight:700">${Number(iso.slice(8, 10))}</span>
+            ${dots}
+          </button>`;
+      }
+      const selEvs = allFiltered.filter(ev => M.getEventDateIso(ev) === s.calDate);
+      viewHtml = `
+        <div class="m-row-between">
+          <strong>${M.HE_MONTHS[m - 1]} ${y}</strong>
+          <div class="m-row">
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalPrevMo">◀</button>
+            <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mCalTodayBtn">היום</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mCalNextMo">▶</button>
+          </div>
+        </div>
+        <div class="m-month-grid">${cells}</div>
+        <div class="m-stack-sm">
+          <div class="m-subtle" style="font-weight:700">אירועים ב-${M.esc(M.formatHeDate(s.calDate))} (${selEvs.length}):</div>
+          ${selEvs.length ? selEvs.map(renderEventCardHtml).join('') : '<div class="m-card m-subtle" style="text-align:center">אין אירועים בתאריך זה</div>'}
+        </div>
+      `;
+    } else if (s.calView === 'agenda') {
+      const grouped = new Map();
+      allFiltered.slice(0, 120).forEach(ev => {
+        const d = M.getEventDateIso(ev);
+        if (!grouped.has(d)) grouped.set(d, []);
+        grouped.get(d).push(ev);
+      });
+      const blocks = [];
+      grouped.forEach((evs, d) => {
+        blocks.push(`
+          <div class="m-stack-sm">
+            <div class="m-subtle" style="font-weight:800;color:${d === today ? 'var(--primary)' : 'var(--text-2)'}">${M.esc(M.formatHeDate(d))}</div>
+            ${evs.map(renderEventCardHtml).join('')}
+          </div>`);
+      });
+      viewHtml = blocks.length
+        ? `<div class="m-stack">${blocks.join('')}</div>`
+        : `<div class="m-card m-empty"><div class="m-empty-ico">📋</div><strong>אין אירועים תואמים לסינון</strong></div>`;
+    } else if (s.calView === 'embed') {
+      viewHtml = `
+        <div class="m-card m-stack-sm">
+          <div class="m-row-between">
+            <strong>תצוגת Google Calendar חיה</strong>
+            <a class="m-btn m-btn-primary-soft m-btn-xs" href="https://calendar.google.com/calendar/u/0/r?cid=187brigade@gmail.com" target="_blank" rel="noopener">פתח ב-Google ↗</a>
+          </div>
+          <iframe src="https://calendar.google.com/calendar/embed?src=187brigade%40gmail.com&ctz=Asia%2FJerusalem&mode=AGENDA&hl=iw" style="width:100%;height:62dvh;border:0;border-radius:12px" loading="lazy"></iframe>
+        </div>`;
+    }
+
+    const personOpts = s.contacts.map(c => {
+      const val = M.normEmail(c.email || c.workEmail) || M.contactFullName(c);
+      const lbl = `${c.role ? c.role + ' — ' : ''}${M.contactFullName(c)}`;
+      return `<option value="${M.esc(val)}" ${s.calPerson === val ? 'selected' : ''}>${M.esc(lbl)}</option>`;
+    }).join('');
+
+    main.innerHTML = `
+      <div class="m-stack" style="padding-bottom:${isAdmin ? '68px' : '12px'}">
+        <!-- View Switcher -->
+        <div class="m-segment">
+          ${[['day', 'יום'], ['week', 'שבוע'], ['month', 'חודש'], ['agenda', 'רשימה'], ['embed', 'Google']].map(([k, l]) =>
+            `<button type="button" class="m-segment-btn ${s.calView === k ? 'active' : ''}" data-cal-view="${k}">${l}</button>`
+          ).join('')}
+        </div>
+
+        <!-- Search & Tools Bar -->
+        <div class="m-search-bar">
+          <span class="m-search-ico">🔍</span>
+          <input id="mCalSearch" type="search" placeholder="חפש אירוע, מיקום או נושא..." value="${M.esc(s.calSearch)}" />
+          ${s.calSearch ? `<button type="button" class="m-search-clear" id="mCalClearSearch">✕</button>` : ''}
+        </div>
+
+        <!-- Category Pills -->
+        <div class="m-pills">
+          ${Object.entries(M.CAT_LABELS).map(([k, l]) =>
+            `<button type="button" class="m-pill ${s.calCat === k ? 'active' : ''}" data-cal-cat="${k}">${l}</button>`
+          ).join('')}
+        </div>
+
+        <!-- Quick Actions Row -->
+        <div class="m-pills">
+          ${conflicts.length ? `<button type="button" class="m-pill" style="background:var(--amber-soft);color:var(--amber);border-color:var(--amber)" id="mCalConflictsBtn">⚠️ ${conflicts.length} חפיפות</button>` : ''}
+          <button type="button" class="m-pill" id="mCalJumpNextBtn">⏭️ קפוץ לקרוב</button>
+          ${isAdmin ? `<button type="button" class="m-pill" id="mCalCopyWaBtn">💬 העתק יום ל-WA</button>` : ''}
+          <button type="button" class="m-pill" id="mCalExportIcsBtn">📥 הורד .ICS</button>
+          <button type="button" class="m-pill" id="mCalPrintBtn">🖨️ תדריך</button>
+          <button type="button" class="m-pill ${s.showPast ? 'active' : ''}" id="mCalPastBtn">🗂️ כולל עבר</button>
+        </div>
+
+        <!-- Officer Filter -->
+        <div class="m-field">
+          <select id="mCalPersonSelect">
+            <option value="">👤 סנן לפי מפקד (הכל)</option>
+            ${personOpts}
+          </select>
+        </div>
+
+        <!-- Active View -->
+        ${viewHtml}
+      </div>
+      ${isAdmin ? `<button type="button" class="m-fab" id="mCalFabAdd">➕ דיון חדש</button>` : ''}
+    `;
+
+    wireEventCards(main);
+    main.querySelectorAll('[data-cal-view]').forEach(b => b.addEventListener('click', () => { s.calView = b.dataset.calView; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-cal-cat]').forEach(b => b.addEventListener('click', () => { s.calCat = b.dataset.calCat; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-cal-day]').forEach(b => b.addEventListener('click', () => { s.calDate = b.dataset.calDay; M.renderCurrentView(); }));
+
+    const srch = main.querySelector('#mCalSearch');
+    if (srch) srch.addEventListener('input', () => { s.calSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mCalSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    const clr = main.querySelector('#mCalClearSearch');
+    if (clr) clr.addEventListener('click', () => { s.calSearch = ''; M.renderCurrentView(); });
+    const ps = main.querySelector('#mCalPersonSelect');
+    if (ps) ps.addEventListener('change', () => { s.calPerson = ps.value; M.renderCurrentView(); });
+
+    const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
+    on('#mCalPrevDay', () => { s.calDate = M.addDaysIso(s.calDate, -1); M.renderCurrentView(); });
+    on('#mCalNextDay', () => { s.calDate = M.addDaysIso(s.calDate, 1); M.renderCurrentView(); });
+    on('#mCalPrevWk', () => { s.calDate = M.addDaysIso(s.calDate, -7); M.renderCurrentView(); });
+    on('#mCalNextWk', () => { s.calDate = M.addDaysIso(s.calDate, 7); M.renderCurrentView(); });
+    on('#mCalPrevMo', () => { const [y, m] = s.calDate.split('-').map(Number); const nm = m === 1 ? 12 : m - 1; const ny = m === 1 ? y - 1 : y; s.calDate = `${ny}-${String(nm).padStart(2, '0')}-01`; M.renderCurrentView(); });
+    on('#mCalNextMo', () => { const [y, m] = s.calDate.split('-').map(Number); const nm = m === 12 ? 1 : m + 1; const ny = m === 12 ? y + 1 : y; s.calDate = `${ny}-${String(nm).padStart(2, '0')}-01`; M.renderCurrentView(); });
+    on('#mCalTodayBtn', () => { s.calDate = today; M.renderCurrentView(); });
+    on('#mCalConflictsBtn', () => M.openConflictsSheet());
+    on('#mCalPastBtn', () => { s.showPast = !s.showPast; M.renderCurrentView(); });
+    on('#mCalExportIcsBtn', () => M.exportIcs(allFiltered, 'relashon-187-calendar.ics'));
+    on('#mCalPrintBtn', () => M.openPrintCommandBrief && M.openPrintCommandBrief(s.calView === 'week' ? 'week' : 'day'));
+    on('#mCalCopyWaBtn', () => M.copyText(M.buildDailyBriefingText(s.calDate), 'לו״ז היום הועתק לוואטסאפ ✓'));
+    on('#mCalJumpNextBtn', () => {
+      const next = allFiltered.find(ev => M.getEventDateIso(ev) >= today);
+      if (next) { s.calDate = M.getEventDateIso(next); s.calView = 'day'; M.renderCurrentView(); M.toast('קפצנו ל: ' + next.summary); }
+      else M.toast('לא נמצא אירוע קרוב תואם');
+    });
+    on('#mCalFabAdd', () => M.openNewEventSheet(s.calDate));
+  };
+
+  // Event Details Bottom Sheet
+  M.openEventSheet = function (eventId) {
+    const ev = M.state.events.find(e => e.id === eventId);
+    if (!ev) return;
+    const isAdmin = M.state.role === 'admin';
+    const dIso = M.getEventDateIso(ev);
+    const cat = M.classifyEvent(ev);
+    const zoom = M.extractZoomUrl(ev);
+    const atts = M.unifyAttendees(ev);
+    const timeStr = ev.allDay ? 'כל היום' : `${M.formatIsoClockIl(ev.start)} – ${M.formatIsoClockIl(ev.end)}`;
+
+    const attHtml = atts.length ? `
+      <div class="m-stack-sm">
+        <div class="m-row-between">
+          <strong style="font-size:13.5px">👥 מוזמנים (${atts.length})</strong>
+          <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mEvGoRsvp">לאישורי הגעה ←</button>
+        </div>
+        ${atts.map(a => {
+          const badge = a.status === 'accepted' ? '<span class="m-tag m-tag-emerald">✓ אישר</span>'
+            : a.status === 'declined' ? '<span class="m-tag m-tag-red">✗ דחה</span>'
+            : a.status === 'tentative' ? '<span class="m-tag m-tag-amber">👤 נציג</span>'
+            : '<span class="m-tag m-tag-gray">⏳ ממתין</span>';
+          return `<div class="m-row-between" style="padding:6px 0;border-bottom:1px solid var(--border)">
+            <div>
+              <div style="font-weight:700;font-size:13.5px">${M.esc(a.name)}${a.role ? ' <span class="m-subtle">(' + M.esc(a.role) + ')</span>' : ''}</div>
+              ${a.comment ? `<div class="m-subtle">💬 ${M.esc(a.comment)}</div>` : ''}
+            </div>
+            ${badge}
+          </div>`;
+        }).join('')}
+      </div>` : '';
+
+    M.openSheet({
+      title: ev.summary || 'פרטי אירוע',
+      sub: `${M.formatHeDate(dIso)} • ${timeStr}`,
+      html: `
+        <div class="m-stack">
+          <div class="m-row-wrap">
+            <span class="m-tag m-tag-blue">${M.esc(M.CAT_LABELS[cat] || 'דיון')}</span>
+            <span class="m-tag m-tag-gray">${M.esc(M.getHebrewCalendarDate(dIso))}</span>
+          </div>
+          ${ev.location ? `<div class="m-card m-card-tight"><strong>📍 מיקום:</strong> ${M.esc(ev.location)}</div>` : ''}
+          ${zoom ? `<a class="m-btn m-btn-primary m-btn-full" href="${M.esc(zoom)}" target="_blank" rel="noopener">🎥 הצטרף לפגישת Zoom</a>` : ''}
+          ${ev.description ? `<div class="m-card m-card-tight" style="white-space:pre-wrap;font-size:13.5px">${M.esc(ev.description)}</div>` : ''}
+          <div class="m-row-wrap">
+            <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mEvIcsBtn">📥 הורד .ICS</button>
+            <a class="m-btn m-btn-soft m-btn-sm" href="${M.esc(M.safeUrl(ev.htmlLink) || 'https://calendar.google.com/calendar/u/0/r?cid=187brigade@gmail.com')}" target="_blank" rel="noopener">📅 Google Cal</a>
+            ${isAdmin ? `<button type="button" class="m-btn m-btn-emerald-soft m-btn-sm" id="mEvWaBtn">💬 תזכורת WA</button>` : ''}
+            ${!isAdmin ? `<button type="button" class="m-btn m-btn-amber-soft m-btn-sm" id="mEvReqRsvpBtn">📋 בקש שינוי סטטוס</button>` : ''}
+            ${isAdmin ? `<button type="button" class="m-btn m-btn-danger-soft m-btn-sm" id="mEvDelBtn">🗑️ מחק</button>` : ''}
+          </div>
+          ${attHtml}
+        </div>
+      `,
+      onMount(body) {
+        const go = body.querySelector('#mEvGoRsvp');
+        if (go) go.addEventListener('click', () => { M.state.rsvpEventId = ev.id; M.closeSheet(); M.switchTab('rsvp'); });
+        body.querySelector('#mEvIcsBtn').addEventListener('click', () => M.exportIcs([ev], 'event-187.ics'));
+        const wa = body.querySelector('#mEvWaBtn');
+        if (wa) wa.addEventListener('click', () => {
+          const msg = `📅 תזכורת לדיון: *${ev.summary}*\n🗓️ ${M.formatHeDate(dIso)} | ⏰ ${timeStr}${ev.location ? '\n📍 ' + ev.location : ''}${zoom ? '\n🎥 ' + zoom : ''}`;
+          window.open(M.waUrl('', msg), '_blank');
+        });
+        const req = body.querySelector('#mEvReqRsvpBtn');
+        if (req) req.addEventListener('click', () => M.openViewerRsvpRequestSheet(ev));
+        const del = body.querySelector('#mEvDelBtn');
+        if (del) del.addEventListener('click', async () => {
+          if (!confirm('למחוק את האירוע "' + ev.summary + '"?')) return;
+          M.state.events = M.state.events.filter(x => x.id !== ev.id);
+          await M.saveBureauData({ events: M.state.events });
+          try { await M.postAppsScript('delete_event', { eventId: ev.id }); } catch (e) {}
+          M.closeSheet();
+          M.toast('האירוע נמחק ✓');
+          M.renderCurrentView();
+        });
+      }
+    });
+  };
+
+  // New Event Sheet (Admin)
+  M.openNewEventSheet = function (defaultDate) {
+    if (M.state.role !== 'admin') return;
+    const dIso = defaultDate || M.getTodayIsoIl();
+    const contacts = M.state.contacts.filter(c => c.email || c.workEmail);
+    M.openSheet({
+      title: '➕ הוספת אירוע / דיון חדש',
+      html: `
+        <form id="mNewEvForm" class="m-form-stack">
+          <div class="m-field"><label>כותרת האירוע *</label><input name="summary" required placeholder="לדוגמה: הערכת מצב חטיבתית" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field">
+              <label>קטגוריה</label>
+              <select name="category">
+                <option value="meeting">דיון</option>
+                <option value="training">אימון / תרגיל</option>
+                <option value="operational">תע״מ / מבצעי</option>
+                <option value="ceremony">טקס</option>
+                <option value="zoom">Zoom</option>
+                <option value="birthday">יום הולדת</option>
+              </select>
+            </div>
+            <div class="m-field"><label>תאריך *</label><input name="date" type="date" value="${M.esc(dIso)}" required /></div>
+          </div>
+          <label class="m-check-row"><input type="checkbox" name="allDay" id="mEvAllDayChk" /><span>אירוע לכל היום</span></label>
+          <div class="m-form-grid-2" id="mEvTimesRow">
+            <div class="m-field"><label>שעת התחלה</label><input name="startTime" type="time" value="09:00" /></div>
+            <div class="m-field"><label>שעת סיום</label><input name="endTime" type="time" value="10:00" /></div>
+          </div>
+          <div class="m-field"><label>מיקום / קישור Zoom</label><input name="location" placeholder="חדר דיונים 187 / קישור Zoom" /></div>
+          <div class="m-field"><label>תיאור / הערות</label><textarea name="description" placeholder="פרטים נוספים, סיכום מקדים..."></textarea></div>
+          <div class="m-field">
+            <div class="m-row-between">
+              <label>מוזמנים (${contacts.length})</label>
+              <div class="m-row">
+                <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mEvPickSenior">פיקוד בכיר</button>
+                <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mEvPickAll">סמן הכל</button>
+              </div>
+            </div>
+            <div style="max-height:160px;overflow-y:auto;border:1px solid var(--border);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:4px">
+              ${contacts.map(c => {
+                const em = M.normEmail(c.email || c.workEmail);
+                return `<label style="display:flex;align-items:center;gap:8px;font-size:13px;padding:4px">
+                  <input type="checkbox" class="m-ev-guest-chk" value="${M.esc(em)}" data-senior="${M.isSeniorContact(c) ? '1' : '0'}" data-name="${M.esc(M.contactFullName(c))}" />
+                  <span><strong>${M.esc(c.role || M.contactFullName(c))}</strong> ${c.role ? '— ' + M.esc(M.contactFullName(c)) : ''}</span>
+                </label>`;
+              }).join('')}
+            </div>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mNewEvSubmitBtn">💾 שמור ביומן</button>`,
+      onMount(body, foot) {
+        const allDayChk = body.querySelector('#mEvAllDayChk');
+        const timesRow = body.querySelector('#mEvTimesRow');
+        allDayChk.addEventListener('change', () => timesRow.classList.toggle('hidden', allDayChk.checked));
+        body.querySelector('#mEvPickSenior').addEventListener('click', () => {
+          body.querySelectorAll('.m-ev-guest-chk').forEach(c => { if (c.dataset.senior === '1') c.checked = true; });
+        });
+        body.querySelector('#mEvPickAll').addEventListener('click', () => {
+          const all = Array.from(body.querySelectorAll('.m-ev-guest-chk'));
+          const anyUnchecked = all.some(c => !c.checked);
+          all.forEach(c => { c.checked = anyUnchecked; });
+        });
+        foot.querySelector('#mNewEvSubmitBtn').addEventListener('click', async () => {
+          const f = body.querySelector('#mNewEvForm');
+          if (!f.reportValidity()) return;
+          const fd = new FormData(f);
+          const date = String(fd.get('date'));
+          const allDay = allDayChk.checked;
+          const off = M.getIsraelOffsetForDate(date);
+          const start = allDay ? date : `${date}T${fd.get('startTime') || '09:00'}:00${off}`;
+          const end = allDay ? date : `${date}T${fd.get('endTime') || '10:00'}:00${off}`;
+          const checked = Array.from(body.querySelectorAll('.m-ev-guest-chk:checked'));
+          const attendeeEmails = checked.map(c => c.value);
+          const attendees = checked.map(c => ({ email: c.value, displayName: c.dataset.name, name: c.dataset.name, responseStatus: 'needsAction', status: 'needsAction' }));
+
+          const newEv = {
+            id: 'ev_' + Date.now(),
+            summary: String(fd.get('summary') || '').trim(),
+            category: String(fd.get('category') || 'meeting'),
+            start, end, allDay,
+            location: String(fd.get('location') || '').trim(),
+            description: String(fd.get('description') || '').trim(),
+            attendees
+          };
+
+          const btn = foot.querySelector('#mNewEvSubmitBtn');
+          btn.disabled = true; btn.textContent = 'שומר...';
+          try {
+            const res = await M.postAppsScript('create_event', {
+              summary: newEv.summary, start, end, allDay,
+              location: newEv.location, description: newEv.description, attendeeEmails
+            });
+            if (res && res.id) newEv.id = res.id;
+          } catch (e) {
+            console.warn('Apps Script create_event fallback to Firestore:', e);
+          }
+          M.state.events.push(newEv);
+          await M.saveBureauData({ events: M.state.events });
+          M.closeSheet();
+          M.toast('האירוע נוסף ליומן ✓');
+          M.renderCurrentView();
+        });
+      }
+    });
+  };
+
+  // Calendar Conflicts Sheet
+  M.openConflictsSheet = function () {
+    const conflicts = M.detectConflicts();
+    M.openSheet({
+      title: `⚠️ חפיפות לו״ז (30 הימים הקרובים)`,
+      sub: conflicts.length ? `נמצאו ${conflicts.length} התנגשויות פוטנציאליות` : 'אין חפיפות!',
+      html: conflicts.length
+        ? `<div class="m-stack-sm">${conflicts.map(c => `
+            <div class="m-card m-card-tight m-stack-sm" style="border-color:var(--amber)">
+              <div class="m-tag m-tag-amber" style="align-self:flex-start">חפיפה עבור: ${M.esc(c.reasons.join(', '))}</div>
+              <button type="button" class="m-btn m-btn-soft m-btn-sm m-btn-full" style="justify-content:flex-start" data-open-ev="${M.esc(c.a.id)}">1. ${M.esc(c.a.summary)} (${M.esc(M.formatHeShort(M.getEventDateIso(c.a)))} ${M.esc(M.formatIsoClockIl(c.a.start))})</button>
+              <button type="button" class="m-btn m-btn-soft m-btn-sm m-btn-full" style="justify-content:flex-start" data-open-ev="${M.esc(c.b.id)}">2. ${M.esc(c.b.summary)} (${M.esc(M.formatHeShort(M.getEventDateIso(c.b)))} ${M.esc(M.formatIsoClockIl(c.b.start))})</button>
+            </div>`).join('')}</div>`
+        : `<div class="m-empty"><div class="m-empty-ico">✅</div><strong>הלו״ז נקי מחפיפות!</strong></div>`,
+      onMount(body) { wireEventCards(body); }
+    });
+  };
+
+  // ==================== 3. RSVP TAB ====================
+  M.renderers.rsvp = function (main) {
+    const s = M.state;
+    const isAdmin = s.role === 'admin';
+    const today = M.getTodayIsoIl();
+
+    const pendingReqs = s.rsvpChangeRequests.filter(r => r.status === 'pending');
+    const adminInboxHtml = (isAdmin && pendingReqs.length) ? `
+      <section class="m-card" style="border-color:var(--amber);background:var(--amber-soft)">
+        <div class="m-card-header" style="margin-bottom:8px">
+          <h2 class="m-section-title">📥 בקשות שינוי ממפקדים (${pendingReqs.length})</h2>
+        </div>
+        <div class="m-stack-sm">
+          ${pendingReqs.map(r => {
+            const stLbl = r.requestedStatus === 'accepted' ? '✓ מגיע' : r.requestedStatus === 'tentative' ? '👤 שולח נציג' : '✕ לא מגיע';
+            return `
+              <div class="m-card m-card-tight m-stack-sm">
+                <div>
+                  <strong>${M.esc(r.requesterName)}</strong> ${r.requesterRole ? `<span class="m-subtle">(${M.esc(r.requesterRole)})</span>` : ''}
+                  <div class="m-subtle">דיון: <strong>${M.esc(r.eventTitle)}</strong></div>
+                  <div style="margin-top:4px"><span class="m-tag m-tag-blue">מבקש: ${stLbl}</span> ${r.reason ? `<span class="m-subtle">💬 ${M.esc(r.reason)}</span>` : ''}</div>
+                </div>
+                <div class="m-row">
+                  <button type="button" class="m-btn m-btn-emerald m-btn-sm" style="flex:1" data-approve-req="${M.esc(r.id)}">✓ אשר לצמיתות</button>
+                  <button type="button" class="m-btn m-btn-danger-soft m-btn-sm" data-reject-req="${M.esc(r.id)}">✕ דחה</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </section>` : '';
+
+    // Filter meetings with attendees
+    const meetings = s.events
+      .filter(ev => M.unifyAttendees(ev).length > 0 || ev.id === s.rsvpEventId)
+      .filter(ev => s.showPast || M.getEventDateIso(ev) >= today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+    let contentHtml = '';
+    if (s.rsvpMode === 'meetings') {
+      if (!meetings.length) {
+        contentHtml = `<div class="m-card m-empty"><div class="m-empty-ico">📋</div><strong>אין דיונים קרובים עם מוזמנים</strong><button type="button" class="m-btn m-btn-soft m-btn-sm" id="mRsvpShowPastEmpty" style="margin-top:10px">הצג גם דיוני עבר</button></div>`;
+      } else {
+        let idx = meetings.findIndex(e => e.id === s.rsvpEventId);
+        if (idx < 0) { idx = 0; s.rsvpEventId = meetings[0].id; }
+        const ev = meetings[idx];
+        const dIso = M.getEventDateIso(ev);
+        const atts = M.unifyAttendees(ev);
+        const acc = atts.filter(a => a.status === 'accepted').length;
+        const dec = atts.filter(a => a.status === 'declined' || a.status === 'tentative').length;
+        const pend = atts.length - acc - dec;
+        const pct = atts.length ? Math.round((acc / atts.length) * 100) : 0;
+
+        const q = s.rsvpSearch.trim().toLowerCase();
+        const filteredAtts = atts.filter(a => {
+          if (s.rsvpStatusFilter === 'accepted' && a.status !== 'accepted') return false;
+          if (s.rsvpStatusFilter === 'pending' && a.status !== 'needsAction') return false;
+          if (s.rsvpStatusFilter === 'declined' && a.status !== 'declined' && a.status !== 'tentative') return false;
+          if (q && !`${a.name} ${a.role} ${a.emails.join(' ')}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        contentHtml = `
+          <!-- Meeting Switcher -->
+          <div class="m-row">
+            <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mRsvpPrevEv" ${idx === 0 ? 'disabled' : ''}>◀</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-sm" style="flex:1;overflow:hidden" id="mRsvpPickEvBtn">
+              <span class="m-truncate">${M.esc(ev.summary)} (${idx + 1}/${meetings.length}) ▾</span>
+            </button>
+            <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mRsvpNextEv" ${idx >= meetings.length - 1 ? 'disabled' : ''}>▶</button>
+          </div>
+
+          <!-- Active Meeting Card -->
+          <section class="m-card m-stack-sm">
+            <div class="m-row-between">
+              <strong style="font-size:15.5px">${M.esc(ev.summary)}</strong>
+              <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mRsvpEvDetails">פרטים</button>
+            </div>
+            <div class="m-subtle">${M.esc(M.formatHeDate(dIso))} • ${M.esc(ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start))}${ev.location ? ' • 📍 ' + M.esc(ev.location) : ''}</div>
+            <div class="m-row-between" style="font-size:12.5px;font-weight:700">
+              <span style="color:var(--emerald)">✓ ${acc} אישרו (${pct}%)</span>
+              <span style="color:var(--amber)">⏳ ${pend} ממתינים</span>
+              <span style="color:var(--red)">✗ ${dec} דחו</span>
+            </div>
+            <div class="m-progress">
+              <div class="m-progress-green" style="width:${atts.length ? (acc / atts.length) * 100 : 0}%"></div>
+              <div class="m-progress-red" style="width:${atts.length ? (dec / atts.length) * 100 : 0}%"></div>
+            </div>
+
+            ${isAdmin ? `
+              <div class="m-pills">
+                <button type="button" class="m-btn m-btn-amber-soft m-btn-xs" id="mRsvpBulkWa">💬 תזכורת לחסרי מענה (${pend})</button>
+                <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mRsvpBriefBtn">📊 דו״ח למח״ט</button>
+                <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mRsvpAddAttBtn">➕ הוסף מוזמן</button>
+              </div>
+            ` : `
+              <button type="button" class="m-btn m-btn-primary m-btn-full" id="mRsvpViewerReqBtn">📋 בקש שינוי סטטוס מהרל״ש</button>
+            `}
+          </section>
+
+          <!-- Filter & Search Attendees -->
+          <div class="m-pills">
+            ${[['all', `הכל (${atts.length})`], ['accepted', `✓ אישרו (${acc})`], ['pending', `⏳ ממתינים (${pend})`], ['declined', `✗ דחו (${dec})`]].map(([k, l]) =>
+              `<button type="button" class="m-pill ${s.rsvpStatusFilter === k ? 'active' : ''}" data-rsvp-st="${k}">${l}</button>`
+            ).join('')}
+          </div>
+          <div class="m-search-bar">
+            <span class="m-search-ico">🔍</span>
+            <input id="mRsvpSearchInp" type="search" placeholder="חפש מוזמן..." value="${M.esc(s.rsvpSearch)}" />
+          </div>
+
+          <!-- Attendees List -->
+          <div class="m-stack-sm">
+            ${filteredAtts.map((a, i) => {
+              const stTag = a.status === 'accepted' ? '<span class="m-tag m-tag-emerald">✓ אישר הגעה</span>'
+                : a.status === 'declined' ? '<span class="m-tag m-tag-red">✗ דחה / נבצר</span>'
+                : a.status === 'tentative' ? '<span class="m-tag m-tag-amber">👤 שולח נציג</span>'
+                : '<span class="m-tag m-tag-gray">⏳ ממתין למענה</span>';
+              return `
+                <div class="m-rsvp-row" data-att-idx="${i}">
+                  <div class="m-row-between">
+                    <div>
+                      <div style="font-weight:800;font-size:14.5px">${M.esc(a.name)}</div>
+                      <div class="m-subtle">${M.esc(a.role || a.emails[0] || '')}${a.mergedCount > 1 ? ' • <span class="m-tag m-tag-blue">מאוחד</span>' : ''}</div>
+                    </div>
+                    ${stTag}
+                  </div>
+                  ${a.comment ? `<div class="m-tag m-tag-amber" style="align-self:flex-start;white-space:normal">💬 ${M.esc(a.comment)}</div>` : ''}
+                  ${isAdmin ? `
+                    <div class="m-rsvp-actions">
+                      <button type="button" class="m-btn m-btn-xs ${a.status === 'accepted' ? 'm-btn-emerald' : 'm-btn-emerald-soft'}" data-set-rsvp="accepted" data-att-key="${M.esc(a.key)}">✓ מאשר</button>
+                      <button type="button" class="m-btn m-btn-xs ${a.status === 'declined' ? 'm-btn-danger' : 'm-btn-danger-soft'}" data-set-rsvp="declined" data-att-key="${M.esc(a.key)}">✗ דחה</button>
+                      <button type="button" class="m-btn m-btn-xs m-btn-soft" data-set-rsvp="needsAction" data-att-key="${M.esc(a.key)}">⏳ אפס</button>
+                      ${a.contact && a.contact.phone ? `<button type="button" class="m-btn m-btn-xs m-btn-primary-soft" data-wa-att="${M.esc(a.key)}">💬</button>` : ''}
+                      <button type="button" class="m-btn m-btn-xs m-btn-ghost" data-rm-att="${M.esc(a.key)}" title="הסר">🗑️</button>
+                    </div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        `;
+      }
+    } else {
+      // Officer Matrix View
+      const q = s.rsvpOfficerSearch.trim().toLowerCase();
+      const rows = s.contacts.map(c => {
+        const ems = [M.normEmail(c.email), M.normEmail(c.workEmail)].filter(Boolean);
+        let acc = 0, dec = 0, pend = 0;
+        meetings.forEach(ev => {
+          const hit = M.unifyAttendees(ev).find(a => (a.contact && a.contact === c) || a.emails.some(e => ems.includes(e)));
+          if (!hit) return;
+          if (hit.status === 'accepted') acc++;
+          else if (hit.status === 'declined' || hit.status === 'tentative') dec++;
+          else pend++;
+        });
+        const total = acc + dec + pend;
+        const pct = total ? Math.round((acc / total) * 100) : null;
+        return { c, acc, dec, pend, total, pct };
+      }).filter(r => r.total > 0 && (!q || `${r.c.role} ${M.contactFullName(r.c)}`.toLowerCase().includes(q)));
+
+      contentHtml = `
+        <div class="m-search-bar">
+          <span class="m-search-ico">🔍</span>
+          <input id="mRsvpOffSearch" type="search" placeholder="חפש מפקד במטריצה..." value="${M.esc(s.rsvpOfficerSearch)}" />
+        </div>
+        ${rows.length ? `
+          <div class="m-officer-grid">
+            ${rows.map((r, idx) => {
+              const col = r.pct >= 70 ? 'var(--emerald)' : r.pct >= 40 ? 'var(--amber)' : 'var(--red)';
+              return `
+                <button type="button" class="m-officer-tile" data-off-idx="${idx}" style="border-top:3px solid ${col}">
+                  <strong style="font-size:14px">${M.esc(M.contactFullName(r.c))}</strong>
+                  <span class="m-subtle m-truncate">${M.esc(r.c.role)}</span>
+                  <div class="m-row-between" style="margin-top:4px;font-size:12px;font-weight:800">
+                    <span style="color:${col}">${r.pct}%</span>
+                    <span class="m-subtle">✓${r.acc} ⏳${r.pend} ✗${r.dec}</span>
+                  </div>
+                </button>`;
+            }).join('')}
+          </div>`
+        : `<div class="m-card m-empty"><div class="m-empty-ico">👥</div><strong>אין נתוני מפקדים להצגה</strong></div>`}
+      `;
+      M._rsvpOfficerRows = rows;
+    }
+
+    main.innerHTML = `
+      <div class="m-stack">
+        ${adminInboxHtml}
+        <div class="m-row">
+          <div class="m-segment" style="flex:1">
+            <button type="button" class="m-segment-btn ${s.rsvpMode === 'meetings' ? 'active' : ''}" data-rsvp-mode="meetings">לפי דיונים</button>
+            <button type="button" class="m-segment-btn ${s.rsvpMode === 'officers' ? 'active' : ''}" data-rsvp-mode="officers">לפי מפקדים</button>
+          </div>
+          <button type="button" class="m-pill ${s.showPast ? 'active' : ''}" id="mRsvpPastToggle">עבר</button>
+        </div>
+        ${contentHtml}
+      </div>
+    `;
+
+    // Wire events
+    main.querySelectorAll('[data-approve-req]').forEach(b => b.addEventListener('click', () => M.resolveRsvpChangeRequest(b.dataset.approveReq, true)));
+    main.querySelectorAll('[data-reject-req]').forEach(b => b.addEventListener('click', () => M.resolveRsvpChangeRequest(b.dataset.rejectReq, false)));
+    main.querySelectorAll('[data-rsvp-mode]').forEach(b => b.addEventListener('click', () => { s.rsvpMode = b.dataset.rsvpMode; M.renderCurrentView(); }));
+    main.querySelector('#mRsvpPastToggle').addEventListener('click', () => { s.showPast = !s.showPast; M.renderCurrentView(); });
+    const empPast = main.querySelector('#mRsvpShowPastEmpty');
+    if (empPast) empPast.addEventListener('click', () => { s.showPast = true; M.renderCurrentView(); });
+
+    if (s.rsvpMode === 'meetings' && meetings.length) {
+      const idx = Math.max(0, meetings.findIndex(e => e.id === s.rsvpEventId));
+      const ev = meetings[idx];
+      const atts = M.unifyAttendees(ev);
+      const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
+      on('#mRsvpPrevEv', () => { if (idx > 0) { s.rsvpEventId = meetings[idx - 1].id; M.renderCurrentView(); } });
+      on('#mRsvpNextEv', () => { if (idx < meetings.length - 1) { s.rsvpEventId = meetings[idx + 1].id; M.renderCurrentView(); } });
+      on('#mRsvpEvDetails', () => M.openEventSheet(ev.id));
+      on('#mRsvpPickEvBtn', () => {
+        M.openSheet({
+          title: 'בחר דיון',
+          html: `<div class="m-stack-sm">${meetings.map(m => `
+            <button type="button" class="m-card m-card-tight" style="text-align:right;border-color:${m.id === ev.id ? 'var(--primary)' : 'var(--border)'}" data-pick-ev="${M.esc(m.id)}">
+              <strong>${M.esc(m.summary)}</strong>
+              <div class="m-subtle">${M.esc(M.formatHeShort(M.getEventDateIso(m)))} • ${M.esc(M.formatIsoClockIl(m.start))}</div>
+            </button>`).join('')}</div>`,
+          onMount(body) {
+            body.querySelectorAll('[data-pick-ev]').forEach(b => b.addEventListener('click', () => {
+              s.rsvpEventId = b.dataset.pickEv; M.closeSheet(); M.renderCurrentView();
+            }));
+          }
+        });
+      });
+
+      main.querySelectorAll('[data-rsvp-st]').forEach(b => b.addEventListener('click', () => { s.rsvpStatusFilter = b.dataset.rsvpSt; M.renderCurrentView(); }));
+      const srch = main.querySelector('#mRsvpSearchInp');
+      if (srch) srch.addEventListener('input', () => { s.rsvpSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mRsvpSearchInp'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+
+      // Admin actions on attendees
+      main.querySelectorAll('[data-set-rsvp]').forEach(b => b.addEventListener('click', () => {
+        const att = atts.find(a => a.key === b.dataset.attKey);
+        if (!att) return;
+        const st = b.dataset.setRsvp;
+        if (st === 'declined') M.openDeclineReasonSheet(ev, att);
+        else M.setRsvpStatus(ev.id, att.emails, st, '');
+      }));
+      main.querySelectorAll('[data-wa-att]').forEach(b => b.addEventListener('click', () => {
+        const att = atts.find(a => a.key === b.dataset.waAtt);
+        if (!att || !att.contact || !att.contact.phone) return;
+        const msg = `שלום ${att.name}, נשמח לאישור הגעה לדיון "${ev.summary}" (${M.formatHeShort(M.getEventDateIso(ev))} בשעה ${M.formatIsoClockIl(ev.start)}). תודה — לשכת 187 🫡`;
+        window.open(M.waUrl(att.contact.phone, msg), '_blank');
+      }));
+      main.querySelectorAll('[data-rm-att]').forEach(b => b.addEventListener('click', async () => {
+        const att = atts.find(a => a.key === b.dataset.rmAtt);
+        if (!att || !confirm(`להסיר את ${att.name} מרשימת המוזמנים?`)) return;
+        ev.attendees = (ev.attendees || []).filter(x => !att.emails.includes(M.normEmail(x.email)));
+        await M.saveBureauData({ events: M.state.events });
+        M.toast('המוזמן הוסר');
+        M.renderCurrentView();
+      }));
+
+      // Bulk WA, Commander Brief, Add Attendee, Viewer Request
+      on('#mRsvpBulkWa', () => {
+        const missing = atts.filter(a => a.status === 'needsAction').map(a => `• ${a.role ? a.role + ' — ' : ''}${a.name}`);
+        const msg = `⏰ תזכורת לאישור הגעה:\n*${ev.summary}*\n📅 ${M.formatHeDate(M.getEventDateIso(ev))} | ${M.formatIsoClockIl(ev.start)}\n\nטרם השיבו (${missing.length}):\n${missing.join('\n') || 'כולם השיבו!'}\n\nנא לעדכן את הרל״ש בהקדם 🫡`;
+        M.openSheet({
+          title: '💬 תזכורת לחסרי מענה',
+          html: `<div class="m-field"><textarea id="mBulkWaTxt" rows="9">${M.esc(msg)}</textarea></div>`,
+          footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mBulkCopy">📋 העתק</button><button type="button" class="m-btn m-btn-emerald" id="mBulkOpen">💬 פתח WA</button>`,
+          onMount(body, foot) {
+            foot.querySelector('#mBulkCopy').addEventListener('click', () => M.copyText(body.querySelector('#mBulkWaTxt').value));
+            foot.querySelector('#mBulkOpen').addEventListener('click', () => window.open(M.waUrl('', body.querySelector('#mBulkWaTxt').value), '_blank'));
+          }
+        });
+      });
+
+      on('#mRsvpBriefBtn', () => {
+        const accList = atts.filter(a => a.status === 'accepted');
+        const decList = atts.filter(a => a.status === 'declined' || a.status === 'tentative');
+        const pendList = atts.filter(a => a.status === 'needsAction');
+        const txt = [
+          `📊 *דו״ח התייצבות למח״ט*`,
+          `דיון: *${ev.summary}*`,
+          `📅 ${M.formatHeDate(M.getEventDateIso(ev))} • ${M.formatIsoClockIl(ev.start)}`,
+          `✅ אישרו: ${accList.length}/${atts.length} (${atts.length ? Math.round((accList.length / atts.length) * 100) : 0}%)`,
+          decList.length ? `\n❌ *דחו / שולחים נציג (${decList.length}):*\n` + decList.map(a => `• ${a.role || a.name}${a.comment ? ' — ' + a.comment : ''}`).join('\n') : '',
+          pendList.length ? `\n⏳ *טרם השיבו (${pendList.length}):*\n` + pendList.map(a => `• ${a.role || a.name}`).join('\n') : ''
+        ].filter(Boolean).join('\n');
+        const mahat = s.contacts.find(c => /(^|\s)(מח״ט|מח"ט)(\s|$)|מפקד החטיבה/.test(c.role || '') && !/עוזר|רל״ש/.test(c.role || ''));
+        M.openSheet({
+          title: '📊 דו״ח התייצבות למח״ט',
+          html: `<div class="m-field"><textarea id="mBriefTxt" rows="10">${M.esc(txt)}</textarea></div>`,
+          footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mBriefCopy">📋 העתק</button><button type="button" class="m-btn m-btn-emerald" id="mBriefSend">💬 שלח למח״ט</button>`,
+          onMount(body, foot) {
+            foot.querySelector('#mBriefCopy').addEventListener('click', () => M.copyText(body.querySelector('#mBriefTxt').value));
+            foot.querySelector('#mBriefSend').addEventListener('click', () => window.open(M.waUrl(mahat ? mahat.phone : '', body.querySelector('#mBriefTxt').value), '_blank'));
+          }
+        });
+      });
+
+      on('#mRsvpAddAttBtn', () => {
+        const existingEms = new Set((ev.attendees || []).map(a => M.normEmail(a.email)));
+        const avail = s.contacts.filter(c => (c.email || c.workEmail) && !existingEms.has(M.normEmail(c.email || c.workEmail)));
+        M.openSheet({
+          title: '➕ הוסף מוזמן לדיון',
+          html: avail.length ? `<div class="m-stack-sm">${avail.map((c, i) => `
+            <label class="m-check-row"><input type="checkbox" class="m-add-att-chk" data-idx="${i}" /><span><strong>${M.esc(M.contactFullName(c))}</strong> <span class="m-subtle">${M.esc(c.role)}</span></span></label>`).join('')}</div>`
+            : `<div class="m-empty">כל אנשי האלפון עם מייל כבר מוזמנים לדיון זה</div>`,
+          footerHtml: avail.length ? `<button type="button" class="m-btn m-btn-primary" id="mAddAttSave">הוסף נבחרים</button>` : '',
+          onMount(body, foot) {
+            const btn = foot.querySelector('#mAddAttSave');
+            if (!btn) return;
+            btn.addEventListener('click', async () => {
+              const picks = Array.from(body.querySelectorAll('.m-add-att-chk:checked')).map(c => avail[Number(c.dataset.idx)]);
+              if (!picks.length) return;
+              if (!Array.isArray(ev.attendees)) ev.attendees = [];
+              picks.forEach(c => ev.attendees.push({
+                email: M.normEmail(c.email || c.workEmail),
+                displayName: M.contactFullName(c),
+                name: M.contactFullName(c),
+                responseStatus: 'needsAction',
+                status: 'needsAction'
+              }));
+              await M.saveBureauData({ events: M.state.events });
+              M.closeSheet();
+              M.toast(`נוספו ${picks.length} מוזמנים ✓`);
+              M.renderCurrentView();
+            });
+          }
+        });
+      });
+
+      on('#mRsvpViewerReqBtn', () => M.openViewerRsvpRequestSheet(ev));
+    } else if (s.rsvpMode === 'officers') {
+      const srch = main.querySelector('#mRsvpOffSearch');
+      if (srch) srch.addEventListener('input', () => { s.rsvpOfficerSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mRsvpOffSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+      main.querySelectorAll('[data-off-idx]').forEach(btn => btn.addEventListener('click', () => {
+        const row = (M._rsvpOfficerRows || [])[Number(btn.dataset.offIdx)];
+        if (!row) return;
+        const c = row.c;
+        const ems = [M.normEmail(c.email), M.normEmail(c.workEmail)].filter(Boolean);
+        const officerEvs = meetings.map(ev => {
+          const hit = M.unifyAttendees(ev).find(a => (a.contact && a.contact === c) || a.emails.some(e => ems.includes(e)));
+          return hit ? { ev, hit } : null;
+        }).filter(Boolean);
+
+        M.openSheet({
+          title: M.contactFullName(c),
+          sub: `${c.role} • ${row.pct}% התייצבות`,
+          html: `<div class="m-stack-sm">
+            ${officerEvs.map(({ ev, hit }) => `
+              <div class="m-card m-card-tight m-stack-sm">
+                <div class="m-row-between">
+                  <div><strong>${M.esc(ev.summary)}</strong><div class="m-subtle">${M.esc(M.formatHeShort(M.getEventDateIso(ev)))} • ${M.esc(M.formatIsoClockIl(ev.start))}</div></div>
+                  <span class="m-tag ${hit.status === 'accepted' ? 'm-tag-emerald' : hit.status === 'needsAction' ? 'm-tag-gray' : 'm-tag-red'}">${hit.status === 'accepted' ? '✓ אישר' : hit.status === 'needsAction' ? '⏳ ממתין' : '✗ דחה'}</span>
+                </div>
+                ${hit.comment ? `<div class="m-subtle">💬 ${M.esc(hit.comment)}</div>` : ''}
+                ${isAdmin ? `<div class="m-row">
+                  <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" style="flex:1" data-off-set="accepted" data-ev-id="${M.esc(ev.id)}">✓ אישר</button>
+                  <button type="button" class="m-btn m-btn-danger-soft m-btn-xs" style="flex:1" data-off-set="declined" data-ev-id="${M.esc(ev.id)}">✗ דחה</button>
+                </div>` : ''}
+              </div>`).join('')}
+          </div>`,
+          onMount(body) {
+            body.querySelectorAll('[data-off-set]').forEach(b => b.addEventListener('click', () => {
+              const target = officerEvs.find(x => x.ev.id === b.dataset.evId);
+              if (!target) return;
+              if (b.dataset.offSet === 'declined') M.openDeclineReasonSheet(target.ev, target.hit);
+              else M.setRsvpStatus(target.ev.id, target.hit.emails, 'accepted', '').then(() => M.closeSheet());
+            }));
+          }
+        });
+      }));
+    }
+  };
+
+  // Admin Decline Reason Sheet
+  M.openDeclineReasonSheet = function (ev, att) {
+    const chips = ['שולח נציג', 'חפיפת לו״ז', 'בשטח / תרגיל', 'חופש / מילואים', 'מחלה / נבצרות'];
+    M.openSheet({
+      title: 'סיבת דחייה / נבצרות',
+      sub: `${att.name} • ${ev.summary}`,
+      html: `
+        <div class="m-stack">
+          <div class="m-row-wrap">${chips.map(ch => `<button type="button" class="m-pill" data-dec-chip="${M.esc(ch)}">${M.esc(ch)}</button>`).join('')}</div>
+          <div class="m-field">
+            <label>פירוט סיבה / שם נציג (אופציונלי)</label>
+            <input id="mDecReasonInp" maxlength="240" placeholder="לדוגמה: שולח את הסמג״ד" value="${M.esc(att.comment || '')}" />
+          </div>
+        </div>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mDecNoReason">ללא סיבה</button><button type="button" class="m-btn m-btn-danger" id="mDecSave">שמור דחייה ✓</button>`,
+      onMount(body, foot) {
+        const inp = body.querySelector('#mDecReasonInp');
+        body.querySelectorAll('[data-dec-chip]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.decChip; inp.focus(); }));
+        foot.querySelector('#mDecNoReason').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, 'declined', ''); M.closeSheet(); });
+        foot.querySelector('#mDecSave').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, 'declined', inp.value); M.closeSheet(); M.toast('עודכן עם סיבת דחייה ✓'); });
+      }
+    });
+  };
+
+  // Viewer RSVP Change Request Sheet
+  M.openViewerRsvpRequestSheet = function (ev) {
+    let picked = 'accepted';
+    M.openSheet({
+      title: '📋 בקשת שינוי סטטוס מהרל״ש',
+      sub: `${ev.summary} • ${M.formatHeShort(M.getEventDateIso(ev))}`,
+      html: `
+        <div class="m-stack">
+          <div class="m-segment" id="mReqStSeg">
+            <button type="button" class="m-segment-btn active" data-req-st="accepted">✓ מגיע</button>
+            <button type="button" class="m-segment-btn" data-req-st="tentative">👤 נציג</button>
+            <button type="button" class="m-segment-btn" data-req-st="declined">✕ לא מגיע</button>
+          </div>
+          <div class="m-field">
+            <label>הערה / סיבה / שם נציג</label>
+            <textarea id="mReqReason" maxlength="300" placeholder="פרט סיבה או שם הנציג המגיע במקומך..."></textarea>
+          </div>
+        </div>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mReqSendBtn">שלח בקשה לרל״ש</button>`,
+      onMount(body, foot) {
+        body.querySelectorAll('[data-req-st]').forEach(b => b.addEventListener('click', () => {
+          picked = b.dataset.reqSt;
+          body.querySelectorAll('[data-req-st]').forEach(x => x.classList.toggle('active', x === b));
+        }));
+        foot.querySelector('#mReqSendBtn').addEventListener('click', async () => {
+          const reason = body.querySelector('#mReqReason').value.trim();
+          if ((picked === 'declined' || picked === 'tentative') && !reason) {
+            M.toast('נא לכתוב סיבה או שם נציג');
+            return;
+          }
+          await M.submitRsvpChangeRequest(ev, picked, reason);
+          M.closeSheet();
+        });
+      }
+    });
+  };
+
+  // ==================== 4. PHONEBOOK TAB ====================
+  M.renderers.phonebook = function (main) {
+    const s = M.state;
+    const isAdmin = s.role === 'admin';
+    const q = s.pbSearch.trim().toLowerCase();
+
+    const filters = [
+      ['all', 'הכל'],
+      ['command', 'פיקוד בכיר'],
+      ['hq', 'מטה'],
+      ['battalions', 'גדודים'],
+      ['assistant', 'עם עוזרת'],
+      ['forum:reduced', 'מפח״ט מצומצם'],
+      ['forum:expanded', 'מפח״ט מורחב'],
+      ['forum:ramat', 'פורום רמ״ט'],
+      ['forum:num1', 'מספרי 1']
+    ];
+
+    const matchFilter = (c, f) => {
+      if (f === 'all') return true;
+      if (f === 'command' || f === 'hq' || f === 'battalions') return c.category === f;
+      if (f === 'assistant') return !!(c.assistant || c.assistantPhone);
+      if (f.startsWith('forum:')) return !!(c.forums && c.forums[f.slice(6)]);
+      return true;
+    };
+
+    const filtered = s.contacts.filter(c => {
+      if (!matchFilter(c, s.pbFilter)) return false;
+      if (!q) return true;
+      return `${c.role} ${c.firstName} ${c.lastName} ${c.phone} ${c.email} ${c.workEmail} ${c.assistant}`.toLowerCase().includes(q);
+    });
+
+    main.innerHTML = `
+      <div class="m-stack" style="padding-bottom:${isAdmin ? '68px' : '12px'}">
+        <div class="m-search-bar">
+          <span class="m-search-ico">🔍</span>
+          <input id="mPbSearch" type="search" placeholder="חפש שם, תפקיד, טלפון או מייל..." value="${M.esc(s.pbSearch)}" />
+          ${s.pbSearch ? `<button type="button" class="m-search-clear" id="mPbClear">✕</button>` : ''}
+        </div>
+
+        <div class="m-pills">
+          ${filters.map(([k, l]) => {
+            const cnt = s.contacts.filter(c => matchFilter(c, k)).length;
+            return `<button type="button" class="m-pill ${s.pbFilter === k ? 'active' : ''}" data-pb-f="${k}">${l} (${cnt})</button>`;
+          }).join('')}
+        </div>
+
+        <div class="m-pills">
+          ${isAdmin ? `<button type="button" class="m-pill" id="mPbBroadcast">📢 רשימות תפוצה</button>` : ''}
+          ${isAdmin ? `<button type="button" class="m-pill" id="mPbSyncSheets">📊 סנכרן Sheets</button>` : ''}
+          <button type="button" class="m-pill" id="mPbCsv">📥 ייצוא CSV</button>
+        </div>
+
+        <div class="m-stack-sm">
+          ${filtered.length ? filtered.map((c, idx) => {
+            const fullName = M.contactFullName(c);
+            const isRedacted = !isAdmin && (c.redacted || M.isSeniorContact(c));
+            const forumsList = [];
+            if (c.forums && c.forums.reduced) forumsList.push('מצומצם');
+            if (c.forums && c.forums.expanded) forumsList.push('מורחב');
+            if (c.forums && c.forums.ramat) forumsList.push('רמ״ט');
+            if (c.forums && c.forums.num1) forumsList.push('מס׳ 1');
+
+            return `
+              <article class="m-contact-card">
+                <div class="m-row-between">
+                  <div>
+                    <div style="font-weight:800;font-size:15.5px">${M.esc(fullName)}</div>
+                    <div class="m-subtle" style="font-weight:600;color:var(--primary-text)">${M.esc(c.role)}</div>
+                  </div>
+                  ${isAdmin ? `<div class="m-row">
+                    <button type="button" class="m-icon-btn-sm" data-pb-edit="${idx}" title="ערוך">✏️</button>
+                    <button type="button" class="m-icon-btn-sm" data-pb-del="${idx}" title="מחק">🗑️</button>
+                  </div>` : ''}
+                </div>
+
+                ${forumsList.length ? `<div class="m-row-wrap">${forumsList.map(f => `<span class="m-tag m-tag-blue">${f}</span>`).join('')}</div>` : ''}
+
+                ${isRedacted ? `<div class="m-subtle">🔒 פרטי פיקוד בכיר מוסתרים במצב צפייה</div>` : `
+                  <div class="m-stack-sm" style="gap:3px;font-size:13px">
+                    ${c.phone ? `<div class="m-dir-ltr" style="text-align:right">📞 ${M.esc(c.phone)}</div>` : ''}
+                    ${c.email ? `<div class="m-subtle m-truncate">✉️ ${M.esc(c.email)}</div>` : ''}
+                    ${c.workEmail ? `<div class="m-subtle m-truncate">🎖️ ${M.esc(c.workEmail)}</div>` : ''}
+                    ${c.assistant ? `<div class="m-subtle">👤 עוזר/ת: ${M.esc(c.assistant)}${c.assistantPhone ? ' (' + M.esc(c.assistantPhone) + ')' : ''}</div>` : ''}
+                  </div>
+                  <div class="m-contact-actions">
+                    ${c.phone ? `<a class="m-contact-act call" href="tel:${M.esc(M.normPhone(c.phone))}">📞 חייג</a>` : `<span class="m-contact-act" style="opacity:0.4">📞</span>`}
+                    ${c.phone ? `<a class="m-contact-act wa" href="${M.esc(M.waUrl(c.phone))}" target="_blank" rel="noopener">💬 WA</a>` : `<span class="m-contact-act" style="opacity:0.4">💬</span>`}
+                    ${c.email ? `<a class="m-contact-act" href="mailto:${M.esc(c.email)}">✉️ מייל</a>` : `<span class="m-contact-act" style="opacity:0.4">✉️</span>`}
+                    <button type="button" class="m-contact-act" data-pb-copy="${idx}">📋 העתק</button>
+                  </div>
+                  ${isAdmin && c.assistantPhone ? `<a class="m-btn m-btn-soft m-btn-xs m-btn-full" href="${M.esc(M.waUrl(c.assistantPhone, `שלום ${c.assistant || ''}, פונה מלשכת 187 לתיאום מול ${c.role || fullName}: `))}" target="_blank" rel="noopener">💬 תיאום מול ${M.esc(c.assistant || 'העוזרת')}</a>` : ''}
+                `}
+              </article>`;
+          }).join('') : `<div class="m-card m-empty"><div class="m-empty-ico">📒</div><strong>לא נמצאו אנשי קשר</strong></div>`}
+        </div>
+      </div>
+      ${isAdmin ? `<button type="button" class="m-fab" id="mPbFabAdd">➕ איש קשר</button>` : ''}
+    `;
+
+    const srch = main.querySelector('#mPbSearch');
+    if (srch) srch.addEventListener('input', () => { s.pbSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mPbSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    const clr = main.querySelector('#mPbClear');
+    if (clr) clr.addEventListener('click', () => { s.pbSearch = ''; M.renderCurrentView(); });
+    main.querySelectorAll('[data-pb-f]').forEach(b => b.addEventListener('click', () => { s.pbFilter = b.dataset.pbF; M.renderCurrentView(); }));
+
+    main.querySelectorAll('[data-pb-copy]').forEach(b => b.addEventListener('click', () => {
+      const c = filtered[Number(b.dataset.pbCopy)];
+      if (!c) return;
+      const txt = [M.contactFullName(c), c.role, c.phone && 'טלפון: ' + c.phone, c.email && 'מייל: ' + c.email, c.workEmail && 'מייל צבאי: ' + c.workEmail].filter(Boolean).join('\n');
+      M.copyText(txt, 'פרטי המפקד הועתקו ✓');
+    }));
+
+    main.querySelectorAll('[data-pb-edit]').forEach(b => b.addEventListener('click', () => {
+      const c = filtered[Number(b.dataset.pbEdit)];
+      const realIdx = s.contacts.indexOf(c);
+      if (realIdx >= 0) M.openContactEditSheet(realIdx);
+    }));
+
+    main.querySelectorAll('[data-pb-del]').forEach(b => b.addEventListener('click', async () => {
+      const c = filtered[Number(b.dataset.pbDel)];
+      if (!c || !confirm(`למחוק את ${M.contactFullName(c)} מהאלפון?`)) return;
+      s.contacts = s.contacts.filter(x => x !== c);
+      await M.saveBureauData({ contacts: s.contacts });
+      try { await M.postAppsScript('save_sheet_contacts', { contacts: s.contacts }); } catch (e) {}
+      M.toast('נמחק מהאלפון ✓');
+      M.renderCurrentView();
+    }));
+
+    const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
+    on('#mPbFabAdd', () => M.openContactEditSheet(-1));
+    on('#mPbSyncSheets', () => M.syncLiveFromAppsScript(true));
+    on('#mPbBroadcast', () => {
+      const emails = filtered.map(c => c.email).filter(Boolean).join(', ');
+      const phones = filtered.map(c => c.phone).filter(Boolean).join('\n');
+      const fullTxt = filtered.map(c => `${c.role ? c.role + ' — ' : ''}${M.contactFullName(c)}${c.phone ? ' | ' + c.phone : ''}`).join('\n');
+      M.openSheet({
+        title: `📢 רשימות תפוצה (${filtered.length} נבחרים)`,
+        html: `<div class="m-btn-stack">
+          <button type="button" class="m-btn m-btn-primary m-btn-full" id="mBcEmails">✉️ העתק את כל המיילים</button>
+          <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mBcPhones">📞 העתק את כל הטלפונים</button>
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mBcFull">📋 העתק אלפון מסונן מלא</button>
+        </div>`,
+        onMount(body) {
+          body.querySelector('#mBcEmails').addEventListener('click', () => M.copyText(emails, 'המיילים הועתקו ✓'));
+          body.querySelector('#mBcPhones').addEventListener('click', () => M.copyText(phones, 'הטלפונים הועתקו ✓'));
+          body.querySelector('#mBcFull').addEventListener('click', () => M.copyText(fullTxt, 'האלפון הועתק ✓'));
+        }
+      });
+    });
+    on('#mPbCsv', () => {
+      const escCsv = v => '"' + String(v || '').replace(/"/g, '""') + '"';
+      const rows = [['תפקיד', 'שם פרטי', 'שם משפחה', 'טלפון', 'מייל', 'מייל צבאי', 'עוזר/ת'].map(escCsv).join(',')];
+      filtered.forEach(c => {
+        const red = !isAdmin && (c.redacted || M.isSeniorContact(c));
+        rows.push([c.role, c.firstName, c.lastName, red ? '' : c.phone, red ? '' : c.email, red ? '' : c.workEmail, red ? '' : c.assistant].map(escCsv).join(','));
+      });
+      const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'relashon-187-phonebook.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      M.toast('קובץ CSV הורד ✓');
+    });
+  };
+
+  M.openContactEditSheet = function (idx) {
+    if (M.state.role !== 'admin') return;
+    const isNew = idx < 0;
+    const c = isNew ? { role: '', firstName: '', lastName: '', phone: '', email: '', workEmail: '', assistant: '', assistantPhone: '', category: 'hq', forums: {} } : M.state.contacts[idx];
+    M.openSheet({
+      title: isNew ? '➕ הוספת איש קשר' : '✏️ עריכת איש קשר',
+      html: `
+        <form id="mContactForm" class="m-form-stack">
+          <div class="m-field"><label>תפקיד *</label><input name="role" value="${M.esc(c.role)}" required /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>שם פרטי *</label><input name="firstName" value="${M.esc(c.firstName)}" required /></div>
+            <div class="m-field"><label>שם משפחה</label><input name="lastName" value="${M.esc(c.lastName)}" /></div>
+          </div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>טלפון</label><input name="phone" type="tel" dir="ltr" value="${M.esc(c.phone)}" /></div>
+            <div class="m-field">
+              <label>קטגוריה</label>
+              <select name="category">
+                <option value="command" ${c.category === 'command' ? 'selected' : ''}>פיקוד בכיר</option>
+                <option value="hq" ${c.category === 'hq' ? 'selected' : ''}>מטה החטיבה</option>
+                <option value="battalions" ${c.category === 'battalions' ? 'selected' : ''}>גדודים ומג״דים</option>
+              </select>
+            </div>
+          </div>
+          <div class="m-field"><label>מייל אישי</label><input name="email" type="email" dir="ltr" value="${M.esc(c.email)}" /></div>
+          <div class="m-field"><label>מייל צבאי</label><input name="workEmail" type="email" dir="ltr" value="${M.esc(c.workEmail)}" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>שם עוזר/ת</label><input name="assistant" value="${M.esc(c.assistant)}" /></div>
+            <div class="m-field"><label>טלפון עוזר/ת</label><input name="assistantPhone" type="tel" dir="ltr" value="${M.esc(c.assistantPhone)}" /></div>
+          </div>
+          <div class="m-field">
+            <label>פורומים</label>
+            <div class="m-form-grid-2">
+              <label class="m-check-row"><input type="checkbox" name="f_reduced" ${c.forums && c.forums.reduced ? 'checked' : ''} /><span>מפח״ט מצומצם</span></label>
+              <label class="m-check-row"><input type="checkbox" name="f_expanded" ${c.forums && c.forums.expanded ? 'checked' : ''} /><span>מפח״ט מורחב</span></label>
+              <label class="m-check-row"><input type="checkbox" name="f_ramat" ${c.forums && c.forums.ramat ? 'checked' : ''} /><span>פורום רמ״ט</span></label>
+              <label class="m-check-row"><input type="checkbox" name="f_num1" ${c.forums && c.forums.num1 ? 'checked' : ''} /><span>מספרי 1</span></label>
+            </div>
+          </div>
+        </form>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mContactSaveBtn">💾 שמור לאלפון ול-Sheets</button>`,
+      onMount(body, foot) {
+        foot.querySelector('#mContactSaveBtn').addEventListener('click', async () => {
+          const f = body.querySelector('#mContactForm');
+          if (!f.reportValidity()) return;
+          const fd = new FormData(f);
+          const updated = M.normalizeContact({
+            role: fd.get('role'), firstName: fd.get('firstName'), lastName: fd.get('lastName'),
+            phone: fd.get('phone'), email: fd.get('email'), workEmail: fd.get('workEmail'),
+            assistant: fd.get('assistant'), assistantPhone: fd.get('assistantPhone'),
+            category: fd.get('category'),
+            forums: {
+              reduced: !!fd.get('f_reduced'), expanded: !!fd.get('f_expanded'),
+              ramat: !!fd.get('f_ramat'), num1: !!fd.get('f_num1')
+            }
+          });
+          if (isNew) M.state.contacts.push(updated);
+          else M.state.contacts[idx] = updated;
+          await M.saveBureauData({ contacts: M.state.contacts });
+          try { await M.postAppsScript('save_sheet_contacts', { contacts: M.state.contacts }); } catch (e) {}
+          M.closeSheet();
+          M.toast('האלפון עודכן בהצלחה ✓');
+          M.renderCurrentView();
+        });
+      }
+    });
+  };
+
+  // ==================== 5. TASKS TAB (ADMIN ONLY, CLEAN-ROOM) ====================
+  M.renderers.tasks = function (main) {
+    const s = M.state;
+    if (s.role !== 'admin') { M.switchTab('overview'); return; }
+
+    // Ensure expired daily tasks are purged automatically
+    const today = M.getTodayIsoIl();
+    const hasExpiredDaily = s.tasks.some(tk => M.isDailyAutoTask(tk) && M.getTaskDateIso(tk) && M.getTaskDateIso(tk) < today);
+    if (hasExpiredDaily) { M.purgeExpiredDailyTasks(true); }
+
+    const prioRank = { urgent: 0, high: 1, normal: 2, low: 3 };
+    const sortedAll = s.tasks.slice().sort((a, b) => {
+      if (!!a.completed !== !!b.completed) return a.completed ? 1 : -1;
+      const pa = prioRank[a.priority] ?? 2;
+      const pb = prioRank[b.priority] ?? 2;
+      if (pa !== pb) return pa - pb;
+      const da = M.calculateTaskDueInfo(a.dueDate, a.completed).diffDays;
+      const db = M.calculateTaskDueInfo(b.dueDate, b.completed).diffDays;
+      return da - db;
+    });
+
+    const q = s.taskSearch.trim().toLowerCase();
+    const filtered = sortedAll.filter(tk => {
+      if (s.taskFilter === 'pending' && tk.completed) return false;
+      if (s.taskFilter === 'urgent' && (tk.completed || tk.priority !== 'urgent')) return false;
+      if (s.taskFilter === 'high' && (tk.completed || tk.priority !== 'high')) return false;
+      if (s.taskFilter === 'completed' && !tk.completed) return false;
+      if (s.taskAssignee !== 'all' && (tk.assignee || '') !== s.taskAssignee) return false;
+      if (q && !`${tk.title || ''} ${tk.assignee || ''} ${tk.notes || ''} ${tk.dueDate || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const assignees = Array.from(new Set(s.tasks.map(t => t.assignee).filter(Boolean))).sort();
+    const activeCnt = s.tasks.filter(t => !t.completed).length;
+    const urgentCnt = s.tasks.filter(t => !t.completed && t.priority === 'urgent').length;
+    const doneCnt = s.tasks.filter(t => t.completed).length;
+
+    const renderTaskCard = tk => {
+      const due = M.calculateTaskDueInfo(tk.dueDate, tk.completed);
+      const isDaily = M.isDailyAutoTask(tk);
+      const pTag = tk.priority === 'urgent' ? '<span class="m-tag m-tag-red">🔴 דחוף</span>'
+        : tk.priority === 'high' ? '<span class="m-tag m-tag-amber">🟠 גבוה</span>'
+        : '';
+      return `
+        <article class="m-task-card prio-${M.esc(tk.priority || 'normal')} ${tk.completed ? 'done' : ''}">
+          <button type="button" class="m-task-check" data-tk-toggle="${M.esc(tk.id)}" aria-label="סמן הושלם">${tk.completed ? '✓' : ''}</button>
+          <button type="button" class="m-task-body" data-tk-open="${M.esc(tk.id)}">
+            <div class="m-task-title">${M.esc(tk.title)}</div>
+            <div class="m-row-wrap">
+              ${pTag}
+              ${isDaily ? '<span class="m-tag m-tag-purple">🔄 יומית</span>' : ''}
+              ${tk.assignee ? `<span class="m-tag m-tag-blue">👤 ${M.esc(tk.assignee)}</span>` : ''}
+              ${due.label ? `<span class="m-tag ${due.overdue ? 'm-tag-red' : 'm-tag-gray'}">📅 ${M.esc(due.label)}</span>` : ''}
+            </div>
+          </button>
+          <button type="button" class="m-icon-btn-sm" data-tk-wa="${M.esc(tk.id)}" title="תזכורת WA">💬</button>
+        </article>`;
+    };
+
+    let listHtml = '';
+    if (s.taskView === 'kanban') {
+      const cols = {
+        urgent: sortedAll.filter(t => !t.completed && t.priority === 'urgent'),
+        active: sortedAll.filter(t => !t.completed && t.priority !== 'urgent'),
+        done: sortedAll.filter(t => t.completed)
+      };
+      const curList = cols[s.taskKanbanCol] || cols.urgent;
+      listHtml = `
+        <div class="m-segment">
+          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'urgent' ? 'active' : ''}" data-tk-col="urgent">🔴 דחוף (${cols.urgent.length})</button>
+          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'active' ? 'active' : ''}" data-tk-col="active">🔵 בטיפול (${cols.active.length})</button>
+          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'done' ? 'active' : ''}" data-tk-col="done">✅ הושלם (${cols.done.length})</button>
+        </div>
+        <div class="m-stack-sm">${curList.length ? curList.map(renderTaskCard).join('') : '<div class="m-card m-empty">אין משימות בעמודה זו</div>'}</div>`;
+    } else {
+      listHtml = `<div class="m-stack-sm">${filtered.length ? filtered.map(renderTaskCard).join('') : '<div class="m-card m-empty"><div class="m-empty-ico">✅</div><strong>הרשימה נקייה!</strong>אין משימות תואמות לסינון</div>'}</div>`;
+    }
+
+    main.innerHTML = `
+      <div class="m-stack" style="padding-bottom:68px">
+        <div class="m-segment">
+          <button type="button" class="m-segment-btn ${s.taskView === 'list' ? 'active' : ''}" data-tk-view="list">📋 רשימה</button>
+          <button type="button" class="m-segment-btn ${s.taskView === 'kanban' ? 'active' : ''}" data-tk-view="kanban">📊 קנבן</button>
+        </div>
+
+        <div class="m-search-bar">
+          <span class="m-search-ico">🔍</span>
+          <input id="mTkSearch" type="search" placeholder="חפש משימה או אחראי..." value="${M.esc(s.taskSearch)}" />
+          ${s.taskSearch ? `<button type="button" class="m-search-clear" id="mTkClear">✕</button>` : ''}
+        </div>
+
+        ${s.taskView === 'list' ? `
+          <div class="m-pills">
+            ${[['pending', `בטיפול (${activeCnt})`], ['urgent', `🔴 דחוף (${urgentCnt})`], ['high', '🟠 גבוה'], ['completed', `✅ הושלמו (${doneCnt})`], ['all', `הכל (${s.tasks.length})`]].map(([k, l]) =>
+              `<button type="button" class="m-pill ${s.taskFilter === k ? 'active' : ''}" data-tk-f="${k}">${l}</button>`
+            ).join('')}
+          </div>
+          <div class="m-field">
+            <select id="mTkAssigneeSel">
+              <option value="all">👤 כל האחראים</option>
+              ${assignees.map(a => `<option value="${M.esc(a)}" ${s.taskAssignee === a ? 'selected' : ''}>${M.esc(a)}</option>`).join('')}
+            </select>
+          </div>` : ''}
+
+        <div class="m-pills">
+          <button type="button" class="m-pill" id="mTkBriefBtn">☀️ תדריך בוקר 08:00</button>
+          <button type="button" class="m-pill" id="mTkCopyWaBtn">💬 העתק ל-WA</button>
+          <button type="button" class="m-pill" id="mTkCleanOldBtn">🧹 נקה ישנות</button>
+          ${doneCnt ? `<button type="button" class="m-pill" id="mTkCleanDoneBtn">🗑️ נקה הושלמו</button>` : ''}
+        </div>
+
+        ${listHtml}
+      </div>
+      <button type="button" class="m-fab" id="mTkFabAdd">➕ משימה חדשה</button>
+    `;
+
+    main.querySelectorAll('[data-tk-view]').forEach(b => b.addEventListener('click', () => { s.taskView = b.dataset.tkView; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-tk-col]').forEach(b => b.addEventListener('click', () => { s.taskKanbanCol = b.dataset.tkCol; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-tk-f]').forEach(b => b.addEventListener('click', () => { s.taskFilter = b.dataset.tkF; M.renderCurrentView(); }));
+
+    const srch = main.querySelector('#mTkSearch');
+    if (srch) srch.addEventListener('input', () => { s.taskSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mTkSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    const clr = main.querySelector('#mTkClear');
+    if (clr) clr.addEventListener('click', () => { s.taskSearch = ''; M.renderCurrentView(); });
+    const asel = main.querySelector('#mTkAssigneeSel');
+    if (asel) asel.addEventListener('change', () => { s.taskAssignee = asel.value; M.renderCurrentView(); });
+
+    main.querySelectorAll('[data-tk-toggle]').forEach(b => b.addEventListener('click', async () => {
+      const tk = s.tasks.find(x => String(x.id) === String(b.dataset.tkToggle));
+      if (!tk) return;
+      tk.completed = !tk.completed;
+      await M.saveBureauData({ tasks: s.tasks });
+      M.renderCurrentView();
+    }));
+
+    main.querySelectorAll('[data-tk-open]').forEach(b => b.addEventListener('click', () => M.openTaskEditSheet(b.dataset.tkOpen)));
+    main.querySelectorAll('[data-tk-wa]').forEach(b => b.addEventListener('click', () => {
+      const tk = s.tasks.find(x => String(x.id) === String(b.dataset.tkWa));
+      if (!tk) return;
+      const c = s.contacts.find(x => x.role === tk.assignee || M.contactFullName(x) === tk.assignee);
+      const msg = `📌 תזכורת למשימה: *${tk.title}*${tk.dueDate ? '\n📅 יעד: ' + tk.dueDate : ''}${tk.notes ? '\n📝 ' + tk.notes : ''}\n— לשכת 187 🫡`;
+      window.open(M.waUrl(c ? c.phone : '', msg), '_blank');
+    }));
+
+    const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
+    on('#mTkFabAdd', () => M.openTaskEditSheet(null));
+    on('#mTkBriefBtn', () => M.triggerDailyBriefingTask(true));
+    on('#mTkCopyWaBtn', () => {
+      const active = sortedAll.filter(t => !t.completed);
+      const txt = `*📋 משימות לשכה פתוחות (${active.length})*\n\n` + active.map((t, i) => `${i + 1}. ${t.priority === 'urgent' ? '🔴 ' : ''}${t.title}${t.assignee ? ' (' + t.assignee + ')' : ''}${t.dueDate ? ' • ' + t.dueDate : ''}`).join('\n');
+      M.copyText(txt, 'רשימת המשימות הועתקה ל-WA ✓');
+    });
+    on('#mTkCleanOldBtn', async () => {
+      const stale = s.tasks.filter(t => {
+        if (M.isDailyAutoTask(t) && M.getTaskDateIso(t) && M.getTaskDateIso(t) < today) return true;
+        return !t.completed && M.calculateTaskDueInfo(t.dueDate, false).diffDays <= -7;
+      });
+      if (!stale.length) { M.toast('אין משימות ישנות (>7 ימים) לניקוי ✓'); return; }
+      if (!confirm(`למחוק ${stale.length} משימות ישנות (מעל 7 ימי איחור / יומיות ישנות)?`)) return;
+      const staleSet = new Set(stale.map(t => t.id));
+      s.tasks = s.tasks.filter(t => !staleSet.has(t.id));
+      await M.saveBureauData({ tasks: s.tasks });
+      M.toast(`נוקו ${stale.length} משימות ישנות ✓`);
+      M.renderCurrentView();
+    });
+    on('#mTkCleanDoneBtn', async () => {
+      if (!confirm('למחוק את כל המשימות שהושלמו?')) return;
+      s.tasks = s.tasks.filter(t => !t.completed);
+      await M.saveBureauData({ tasks: s.tasks });
+      M.toast('המשימות שהושלמו נמחקו ✓');
+      M.renderCurrentView();
+    });
+  };
+
+  M.openTaskEditSheet = function (taskId) {
+    if (M.state.role !== 'admin') return;
+    const tk = taskId != null ? M.state.tasks.find(x => String(x.id) === String(taskId)) : null;
+    const isNew = !tk;
+    const today = M.getTodayIsoIl();
+    const isDaily = tk ? M.isDailyAutoTask(tk) : false;
+
+    M.openSheet({
+      title: isNew ? '➕ משימה חדשה' : '✏️ עריכת משימה',
+      html: `
+        <form id="mTaskForm" class="m-form-stack">
+          <div class="m-field"><label>כותרת המשימה *</label><input name="title" value="${M.esc(tk ? tk.title : '')}" required placeholder="מה צריך לבצע?" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field">
+              <label>אחראי</label>
+              <input name="assignee" list="mTaskAssigneeList" value="${M.esc(tk ? tk.assignee : 'רל״ש')}" />
+              <datalist id="mTaskAssigneeList">
+                <option value="רל״ש"></option>
+                ${M.state.contacts.map(c => `<option value="${M.esc(c.role || M.contactFullName(c))}"></option>`).join('')}
+              </datalist>
+            </div>
+            <div class="m-field">
+              <label>דחיפות</label>
+              <select name="priority">
+                <option value="urgent" ${tk && tk.priority === 'urgent' ? 'selected' : ''}>🔴 דחוף ביותר</option>
+                <option value="high" ${tk && tk.priority === 'high' ? 'selected' : ''}>🟠 עדיפות גבוהה</option>
+                <option value="normal" ${!tk || tk.priority === 'normal' ? 'selected' : ''}>🔵 רגילה</option>
+                <option value="low" ${tk && tk.priority === 'low' ? 'selected' : ''}>⚪ נמוכה</option>
+              </select>
+            </div>
+          </div>
+          <div class="m-field">
+            <label>תאריך יעד</label>
+            <input name="dueDate" id="mTkDueInp" type="date" value="${M.esc(tk && /^\d{4}-\d{2}-\d{2}$/.test(tk.dueDate || '') ? tk.dueDate : '')}" />
+            <div class="m-pills" style="margin-top:4px">
+              <button type="button" class="m-pill" data-due-set="${today}">היום</button>
+              <button type="button" class="m-pill" data-due-set="${M.addDaysIso(today, 1)}">מחר</button>
+              <button type="button" class="m-pill" data-due-set="${M.addDaysIso(today, 7)}">שבוע</button>
+              <button type="button" class="m-pill" data-due-set="">ללא</button>
+            </div>
+          </div>
+          <label class="m-check-row">
+            <input type="checkbox" name="isDailyTask" ${isDaily ? 'checked' : ''} />
+            <span>🔄 משימה יומית (תימחק אוטומטית בסוף היום)</span>
+          </label>
+          <div class="m-field"><label>הערות ופירוט</label><textarea name="notes" rows="4">${M.esc(tk ? tk.notes : '')}</textarea></div>
+        </form>`,
+      footerHtml: `${!isNew ? `<button type="button" class="m-btn m-btn-danger-soft" id="mTkDelBtn">🗑️ מחק</button>` : ''}<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mTkSaveBtn">💾 שמור משימה</button>`,
+      onMount(body, foot) {
+        body.querySelectorAll('[data-due-set]').forEach(b => b.addEventListener('click', () => {
+          body.querySelector('#mTkDueInp').value = b.dataset.dueSet;
+        }));
+        const del = foot.querySelector('#mTkDelBtn');
+        if (del && tk) del.addEventListener('click', async () => {
+          if (!confirm('למחוק את המשימה?')) return;
+          M.state.tasks = M.state.tasks.filter(x => x.id !== tk.id);
+          await M.saveBureauData({ tasks: M.state.tasks });
+          M.closeSheet();
+          M.toast('המשימה נמחקה');
+          M.renderCurrentView();
+        });
+        foot.querySelector('#mTkSaveBtn').addEventListener('click', async () => {
+          const f = body.querySelector('#mTaskForm');
+          if (!f.reportValidity()) return;
+          const fd = new FormData(f);
+          const daily = !!fd.get('isDailyTask');
+          const due = String(fd.get('dueDate') || '').trim();
+          if (isNew) {
+            M.state.tasks.unshift({
+              id: Date.now(),
+              title: String(fd.get('title') || '').trim(),
+              assignee: String(fd.get('assignee') || 'רל״ש').trim(),
+              priority: String(fd.get('priority') || 'normal'),
+              dueDate: due || (daily ? today : ''),
+              notes: String(fd.get('notes') || '').trim(),
+              isDailyTask: daily,
+              dailyDate: daily ? (due || today) : '',
+              completed: false,
+              createdAt: new Date().toISOString()
+            });
+          } else {
+            tk.title = String(fd.get('title') || '').trim();
+            tk.assignee = String(fd.get('assignee') || 'רל״ש').trim();
+            tk.priority = String(fd.get('priority') || 'normal');
+            tk.dueDate = due || (daily ? today : '');
+            tk.notes = String(fd.get('notes') || '').trim();
+            tk.isDailyTask = daily;
+            tk.dailyDate = daily ? (due || today) : '';
+          }
+          await M.saveBureauData({ tasks: M.state.tasks });
+          M.closeSheet();
+          M.toast(isNew ? 'המשימה נוספה ✓' : 'המשימה עודכנה ✓');
+          M.renderCurrentView();
+        });
+      }
+    });
+  };
+})();

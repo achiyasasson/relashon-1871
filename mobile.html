@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>רל״שון 187 • חטיבת יהונתן (מובייל)</title>
+  <meta name="description" content="מערכת השליטה, הלו״ז, אישורי ההגעה, האלפון והמשימות של לשכת חטיבת יהונתן 187 — גרסת מובייל" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="רל״שון 187" />
+  <link rel="manifest" href="./manifest.json?v=17.0.0" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./mobile.css?v=17.0.0" />
+
+  <!-- Apply saved theme before paint to avoid flash -->
+  <script>
+    (function () {
+      try {
+        var dark = localStorage.getItem('relashon_dark_mode') === '1' || localStorage.getItem('relashon_dark_mode') === 'true';
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- Firebase v10.13.0 Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+</head>
+<body>
+  <!-- ==================== AUTH / LOCK SCREEN ==================== -->
+  <section id="mAuthScreen" class="m-auth-screen" aria-label="מסך התחברות">
+    <div class="m-auth-card">
+      <button type="button" class="m-auth-crest-btn" id="mAuthCrestBtn" title="משחקי חטיבה 187">
+        <img src="./icon-192.png" alt="סמל חטיבת יהונתן 187" class="m-auth-crest" />
+        <span class="m-auth-crest-hint">🎮 שחק בינתיים</span>
+      </button>
+
+      <h1 class="m-auth-title">רל״שון 187</h1>
+      <p class="m-auth-subtitle">מערכת השליטה והלשכה • חטיבת יהונתן</p>
+
+      <div id="mAuthLoading" class="m-auth-loading">
+        <div class="m-spinner"></div>
+        <span>בודק הרשאת כניסה...</span>
+      </div>
+
+      <!-- Login Form -->
+      <div id="mAuthLoginBox" class="m-auth-box hidden">
+        <button type="button" id="mGoogleSignInBtn" class="m-btn m-btn-google m-btn-lg m-btn-full">
+          <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
+            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/>
+          </svg>
+          <span>התחבר עם Google</span>
+        </button>
+
+        <div class="m-divider"><span>או כניסה קבועה במייל וסיסמה</span></div>
+
+        <form id="mEmailLoginForm" class="m-form-stack" autocomplete="on">
+          <div class="m-field">
+            <label for="mLoginEmail">כתובת אימייל</label>
+            <input id="mLoginEmail" type="email" inputmode="email" dir="ltr" placeholder="name@gmail.com" required autocomplete="username" />
+          </div>
+          <div class="m-field">
+            <label for="mLoginPass">סיסמה</label>
+            <div class="m-input-wrap">
+              <input id="mLoginPass" type="password" dir="ltr" placeholder="••••••••" required autocomplete="current-password" />
+              <button type="button" id="mTogglePassBtn" class="m-input-icon" aria-label="הצג סיסמה">👁️</button>
+            </div>
+          </div>
+          <button type="submit" id="mEmailSubmitBtn" class="m-btn m-btn-primary m-btn-lg m-btn-full">כניסה למערכת</button>
+        </form>
+
+        <button type="button" id="mResetPassBtn" class="m-link-btn">שכחתי / הגדר סיסמה למייל שלי</button>
+        <p id="mAuthError" class="m-auth-error hidden" role="alert"></p>
+        <p id="mAuthInfo" class="m-auth-info hidden"></p>
+      </div>
+
+      <!-- Pending / Rejected Box -->
+      <div id="mAuthPendingBox" class="m-auth-box hidden">
+        <div class="m-pending-icon" id="mPendingIcon">⏳</div>
+        <h2 id="mPendingTitle">ממתין לאישור רל״ש</h2>
+        <p id="mPendingDesc" class="m-muted">בקשת הגישה שלך נשלחה לרל״ש החטיבה. ברגע שתאושר תוכל להיכנס מיד.</p>
+        <div id="mPendingEmailBadge" class="m-chip-static" dir="ltr"></div>
+        <div class="m-btn-stack">
+          <button type="button" id="mRecheckApprovalBtn" class="m-btn m-btn-primary m-btn-full">🔄 בדוק אם אושרתי</button>
+          <button type="button" id="mPendingSignOutBtn" class="m-btn m-btn-ghost m-btn-full">התנתק / החלף חשבון</button>
+        </div>
+      </div>
+
+      <div class="m-auth-footer">
+        <span>גרסת מובייל 17.0.0</span>
+        <span>•</span>
+        <button type="button" class="m-link-inline" id="mAuthSwitchDesktopBtn">תצוגת מחשב</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div id="mAppShell" class="m-app-shell hidden">
+    <!-- Status Banners (Ops Mode / Offline / SW Update) -->
+    <div id="mOpsBanner" class="m-top-banner m-banner-ops hidden">
+      <span>🛡️ מצב חמ״ל פעיל — ממשק מבצעי נקי</span>
+      <button type="button" id="mOpsBannerExit" class="m-banner-btn hidden">כבה</button>
+    </div>
+    <div id="mOfflineBanner" class="m-top-banner m-banner-offline hidden">
+      <span id="mOfflineText">📡 מצב שטח לא מקוון — מציג נתונים שמורים</span>
+    </div>
+    <div id="mSwUpdateBanner" class="m-top-banner m-banner-update hidden">
+      <span>✨ עדכון חדש זמין לאפליקציה</span>
+      <button type="button" id="mSwReloadBtn" class="m-banner-btn">רענן עכשיו</button>
+    </div>
+
+    <!-- Calm In-App Live Alert Banner -->
+    <div id="mLiveAlert" class="m-live-alert hidden" role="status">
+      <div class="m-live-alert-body" id="mLiveAlertClick">
+        <strong id="mLiveAlertTitle">התראה</strong>
+        <span id="mLiveAlertMsg"></span>
+      </div>
+      <button type="button" id="mLiveAlertClose" class="m-icon-btn-sm" aria-label="סגור">✕</button>
+    </div>
+
+    <!-- Top Header -->
+    <header class="m-header">
+      <div class="m-header-right">
+        <button type="button" id="mMenuBtn" class="m-icon-btn m-rel" aria-label="תפריט">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <span id="mMenuBadge" class="m-badge hidden">0</span>
+        </button>
+        <div class="m-header-brand" id="mHeaderBrand">
+          <img src="./icon-192.png" alt="" class="m-header-logo" />
+          <div class="m-header-titles">
+            <span id="mHeaderTitle" class="m-header-title">רל״שון 187</span>
+            <span id="mHeaderSub" class="m-header-sub">חטיבת יהונתן</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-header-actions">
+        <button type="button" id="mQuickSearchBtn" class="m-icon-btn" aria-label="חיפוש מהיר" title="חיפוש מהיר">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button type="button" id="mSyncBtn" class="m-icon-btn" aria-label="סנכרון חי" title="סנכרון חי">
+          <svg id="mSyncIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+        <button type="button" id="mChatBtn" class="m-icon-btn m-rel" aria-label="צ׳אט חטיבתי" title="צ׳אט חטיבתי">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span id="mChatBadge" class="m-badge hidden">0</span>
+        </button>
+        <button type="button" id="mOpsToggleBtn" class="m-icon-btn m-admin-only hidden" aria-label="מצב חמ״ל" title="מצב חמ״ל">
+          <span>🛡️</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="mMain" class="m-main" tabindex="-1"></main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav id="mBottomNav" class="m-bottom-nav" aria-label="ניווט ראשי">
+      <button type="button" class="m-nav-item active" data-tab="overview">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>ראשי</span>
+      </button>
+      <button type="button" class="m-nav-item" data-tab="calendar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>יומן</span>
+      </button>
+      <button type="button" class="m-nav-item m-rel" data-tab="rsvp">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>אישורים</span>
+        <span id="mRsvpNavBadge" class="m-badge hidden">0</span>
+      </button>
+      <button type="button" class="m-nav-item m-admin-only hidden" data-tab="tasks">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span>משימות</span>
+      </button>
+      <button type="button" class="m-nav-item" data-tab="phonebook">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>אלפון</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== SLIDE-IN NAVIGATION DRAWER ==================== -->
+  <div id="mDrawerBackdrop" class="m-backdrop hidden" aria-hidden="true"></div>
+  <aside id="mDrawer" class="m-drawer hidden" aria-label="תפריט ראשי">
+    <div class="m-drawer-head">
+      <div class="m-drawer-user">
+        <div id="mDrawerAvatar" class="m-avatar">👤</div>
+        <div class="m-drawer-user-info">
+          <strong id="mDrawerName">טוען...</strong>
+          <span id="mDrawerRole" class="m-role-pill">צופה</span>
+        </div>
+      </div>
+      <button type="button" id="mDrawerClose" class="m-icon-btn" aria-label="סגור">✕</button>
+    </div>
+
+    <div class="m-drawer-body" id="mDrawerBody"></div>
+
+    <div class="m-drawer-foot">
+      <button type="button" id="mDrawerDarkBtn" class="m-btn m-btn-soft m-btn-sm">🌙 מצב כהה</button>
+      <button type="button" id="mDrawerDesktopBtn" class="m-btn m-btn-soft m-btn-sm">🖥️ גרסת מחשב</button>
+      <button type="button" id="mDrawerSignOutBtn" class="m-btn m-btn-danger-soft m-btn-sm">🚪 יציאה</button>
+    </div>
+  </aside>
+
+  <!-- ==================== BOTTOM SHEET MODAL SYSTEM ==================== -->
+  <div id="mSheetBackdrop" class="m-backdrop hidden" aria-hidden="true"></div>
+  <section id="mSheet" class="m-sheet hidden" role="dialog" aria-modal="true">
+    <div class="m-sheet-handle"></div>
+    <div class="m-sheet-head">
+      <div class="m-sheet-title-wrap">
+        <h2 id="mSheetTitle" class="m-sheet-title"></h2>
+        <p id="mSheetSub" class="m-sheet-sub hidden"></p>
+      </div>
+      <button type="button" id="mSheetClose" class="m-icon-btn" aria-label="סגור">✕</button>
+    </div>
+    <div id="mSheetBody" class="m-sheet-body"></div>
+    <div id="mSheetFooter" class="m-sheet-footer hidden"></div>
+  </section>
+
+  <!-- ==================== FULL-SCREEN BRIGADE CHAT OVERLAY ==================== -->
+  <section id="mChatOverlay" class="m-fullscreen-overlay hidden" role="dialog" aria-modal="true" aria-label="צ׳אט חטיבתי">
+    <div id="mChatRoot" class="m-chat-root"></div>
+  </section>
+
+  <!-- ==================== YONATAN GAME 2.0 FULLSCREEN MODAL ==================== -->
+  <section id="yonatanGameModal" class="m-game-modal hidden" role="dialog" aria-modal="true" aria-label="משחקי חטיבה 187">
+    <div class="m-game-shell">
+      <div class="m-game-top">
+        <div class="m-game-titles">
+          <strong id="ygTitle">🎯 קשת יהונתן 2.0</strong>
+          <span id="ygSubtitle">חטיבת יהונתן 187</span>
+        </div>
+        <div class="m-game-top-btns">
+          <button type="button" id="ygModeBtnArchery" class="m-game-pill active" onclick="switchYonatanGameMode('archery')">🎯 קשת</button>
+          <button type="button" id="ygModeBtnDefense" class="m-game-pill" onclick="switchYonatanGameMode('defense')">🛡️ מגן</button>
+          <button type="button" id="ygSoundBtn" class="m-game-icon-btn" onclick="toggleYonatanGameSound()" aria-label="סאונד">🔊</button>
+          <button type="button" id="ygPauseBtn" class="m-game-icon-btn" onclick="toggleYonatanGamePause()" aria-label="השהה">⏸️</button>
+          <button type="button" class="m-game-icon-btn" onclick="closeYonatanGameModal()" aria-label="סגור">✕</button>
+        </div>
+      </div>
+
+      <div class="m-game-hud">
+        <div class="m-game-stat"><span>ניקוד</span><strong id="ygHudScore">0</strong></div>
+        <div class="m-game-stat"><span>שיא</span><strong id="ygHudBest">0</strong></div>
+        <div class="m-game-stat"><span id="ygHudThirdLabel">זמן</span><strong id="ygHudThirdVal">55</strong></div>
+        <div class="m-game-stat" id="ygHudComboCard"><span>קומבו</span><strong id="ygHudCombo">x1</strong></div>
+      </div>
+
+      <div class="m-game-stage">
+        <canvas id="yonatanGameCanvas"></canvas>
+
+        <!-- Start / Game Over Overlay -->
+        <div id="ygOverlay" class="m-game-overlay">
+          <div class="m-game-overlay-card">
+            <h3 id="ygOverlayTitle">משחקי חטיבה 187</h3>
+            <p id="ygOverlayDesc">בחר מצב משחק והתחל!</p>
+            <div id="ygOverlayStats" class="m-game-stats-box hidden"></div>
+            <div id="ygModeCards" class="m-game-mode-cards">
+              <button type="button" class="m-game-mode-card" onclick="switchYonatanGameMode('archery')">
+                <span>🎯</span><strong>קשת יהונתן 2.0</strong><small>מתיחה + הילוך איטי</small>
+              </button>
+              <button type="button" class="m-game-mode-card" onclick="switchYonatanGameMode('defense')">
+                <span>🛡️</span><strong>הגן על המגן 2.0</strong><small>הגנה היקפית 360°</small>
+              </button>
+            </div>
+            <button type="button" id="ygStartBtn" class="m-btn m-btn-primary m-btn-lg m-btn-full" onclick="startYonatanGame()">🚀 התחל משחק</button>
+          </div>
+        </div>
+
+        <!-- Upgrade Overlay -->
+        <div id="ygUpgradeOverlay" class="m-game-overlay hidden">
+          <div class="m-game-overlay-card">
+            <h3 id="ygUpgradeTitle">בחר שדרוג טקטי</h3>
+            <p id="ygUpgradeSub"></p>
+            <div id="ygUpgradeCards" class="m-game-upg-cards"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-game-foot">
+        <span id="ygControlsHint">גע ומשוך על המסך לכוון ולירות</span>
+        <button type="button" class="m-btn m-btn-amber m-btn-sm" onclick="triggerYonatanGameUlt()">⚡ אולטימייט</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== PRINT / PDF COMMAND BRIEF ROOT ==================== -->
+  <div id="relashonPrintBriefRoot" class="m-print-root"></div>
+
+  <!-- ==================== CALM TOAST ==================== -->
+  <div id="mToast" class="m-toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- ==================== APP SCRIPTS (CLEAN-ROOM v17.0.0) ==================== -->
+  <script src="./m-core.js?v=17.0.0"></script>
+  <script src="./m-views.js?v=17.0.0"></script>
+  <script src="./m-extra.js?v=17.0.0"></script>
+</body>
+</html>
