@@ -31,6 +31,7 @@
       <button type="button" class="m-drawer-item" data-dr="conflicts"><span class="m-drawer-item-left"><span>⚠️</span><span>בדיקת חפיפות בלו״ז</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="print"><span class="m-drawer-item-left"><span>🖨️</span><span>תדריך פיקודי להדפסה / PDF</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="notif"><span class="m-drawer-item-left"><span>🔔</span><span>התראות והוספה למסך הבית</span></span><span>‹</span></button>
+      <button type="button" class="m-drawer-item m-ops-hide" data-dr="stickies"><span class="m-drawer-item-left"><span>📌</span><span>פתקיות מהירות (Post-It)</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item m-ops-hide" data-dr="game"><span class="m-drawer-item-left"><span>🎮</span><span>משחקי חטיבה 187 (2.0)</span></span><span class="m-tag m-tag-purple">שחק</span></button>
 
       ${isAdmin ? `
@@ -55,6 +56,7 @@
         else if (act === 'conflicts') M.openConflictsSheet();
         else if (act === 'print') M.openPrintCommandBrief('day');
         else if (act === 'notif') M.openNotifGuideSheet();
+        else if (act === 'stickies') M.openStickyNotesSheet();
         else if (act === 'game') window.openYonatanGameModal('archery');
         else if (act === 'templates') M.switchTab('templates');
         else if (act === 'access') M.openAccessControlSheet();
@@ -842,6 +844,7 @@
             <label class="m-check-row"><input type="checkbox" id="mPaDark" ${document.documentElement.classList.contains('dark') ? 'checked' : ''} /><span>🌙 מצב כהה</span></label>
             <label class="m-check-row"><input type="checkbox" id="mPaNotif" ${notifOn ? 'checked' : ''} /><span>🔔 התראות חיות</span></label>
             <label class="m-check-row"><input type="checkbox" id="mPaMute" ${muted ? 'checked' : ''} /><span>🔇 השתק צלילים</span></label>
+            <label class="m-check-row"><input type="checkbox" id="mPaTicker" ${localStorage.getItem('relashon_show_ticker') !== 'false' ? 'checked' : ''} /><span>📰 הצג פס עדכונים רץ במסך הבית</span></label>
 
             <div class="m-card m-card-tight m-ops-hide">
               <strong>🎮 שיאי משחקי חטיבה 187</strong>
@@ -909,6 +912,7 @@
             body.querySelector('#mPaDark').addEventListener('change', () => M.toggleDarkMode());
             body.querySelector('#mPaNotif').addEventListener('change', e => localStorage.setItem('relashon_notif_enabled', e.target.checked ? 'true' : 'false'));
             body.querySelector('#mPaMute').addEventListener('change', e => localStorage.setItem('relashon_sound_muted', e.target.checked ? 'true' : 'false'));
+            body.querySelector('#mPaTicker').addEventListener('change', e => { localStorage.setItem('relashon_show_ticker', e.target.checked ? 'true' : 'false'); M.renderCurrentView(); });
             const avFile = body.querySelector('#mPaAvFile');
             avFile.addEventListener('change', () => {
               const f = avFile.files && avFile.files[0];
@@ -1281,5 +1285,199 @@
         });
       }
     });
+  };
+
+  // ==================== 11. BIRTHDAY BALLOONS & FIREWORKS MODAL ====================
+  let _bdayRaf = null;
+  M.closeBirthdayModal = function () {
+    if (_bdayRaf) { cancelAnimationFrame(_bdayRaf); _bdayRaf = null; }
+    const el = document.getElementById('mBirthdayModal');
+    if (el) el.remove();
+    M.unregisterOverlay('bday');
+  };
+
+  M.openBirthdayModal = function (ev) {
+    if (!ev) return;
+    M.closeBirthdayModal();
+    const dIso = M.getEventDateIso(ev);
+    const today = M.getTodayIsoIl();
+    const diffDays = Math.round((new Date(dIso + 'T12:00:00Z') - new Date(today + 'T12:00:00Z')) / 86400000);
+    const badgeTxt = diffDays === 0 ? '🎉 היום חוגגים יום הולדת!!' : diffDays === 1 ? '🎈 מחר יום הולדת!' : `🎈 בעוד ${diffDays} ימים`;
+
+    // Clean person name & match phonebook for direct WhatsApp wish
+    const cleanName = String(ev.summary || '')
+      .replace(/יום הולדת|יומולדת|מזל טוב|ל-|ל\s|🎂|🎉|🎈|-|:/g, ' ')
+      .replace(/\s+/g, ' ').trim() || ev.summary;
+    const matched = M.state.contacts.find(c => {
+      const fn = M.contactFullName(c).toLowerCase();
+      return fn && (cleanName.toLowerCase().includes(fn) || fn.includes(cleanName.toLowerCase()));
+    });
+    const canPhone = matched && (M.state.role === 'admin' || (!matched.redacted && !M.isSeniorContact(matched))) ? matched.phone : '';
+
+    const balloonColors = ['#ec4899', '#f59e0b', '#3b82f6', '#10b981', '#a855f7', '#ef4444', '#06b6d4', '#eab308'];
+    let balloonsHtml = '';
+    for (let i = 0; i < 12; i++) {
+      const left = 5 + ((i * 8.2) % 88);
+      const col = balloonColors[i % balloonColors.length];
+      const dur = (5.4 + (i % 4) * 1.1).toFixed(1);
+      const delay = ((i * 0.55) % 4.5).toFixed(2);
+      balloonsHtml += `<div class="m-balloon" style="left:${left}%;background:${col};--dur:${dur}s;--delay:-${delay}s"></div>`;
+    }
+
+    const wrap = document.createElement('section');
+    wrap.id = 'mBirthdayModal';
+    wrap.className = 'm-bday-modal';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.innerHTML = `
+      <canvas class="m-bday-canvas" id="mBdayCanvas"></canvas>
+      <div class="m-bday-balloons">${balloonsHtml}</div>
+      <div class="m-bday-card">
+        <button type="button" class="m-bday-close" id="mBdayCloseBtn" aria-label="סגור">✕</button>
+        <div class="m-bday-emoji">🎂🎈</div>
+        <h2 class="m-bday-title">מזל טוב בחטיבת יהונתן 187!</h2>
+        <div class="m-bday-name">${M.esc(ev.summary)}</div>
+        <div class="m-bday-badge">${M.esc(badgeTxt)}</div>
+        <div style="font-size:13px;color:#cbd5e1">${M.esc(M.formatHeDate(dIso))} • ${M.esc(M.getHebrewCalendarDate(dIso))}</div>
+        <div class="m-btn-stack" style="margin-top:6px">
+          <button type="button" class="m-btn m-btn-emerald m-btn-lg m-btn-full" id="mBdayWaBtn">💬 שלח ברכת יום הולדת בוואטסאפ</button>
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mBdayAllBtn" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.2)">📅 לכל ימי ההולדת ביומן</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    M.registerOverlay('bday');
+    M.playChime();
+
+    wrap.querySelector('#mBdayCloseBtn').addEventListener('click', M.closeBirthdayModal);
+    wrap.addEventListener('click', e => { if (e.target === wrap) M.closeBirthdayModal(); });
+    wrap.querySelector('#mBdayWaBtn').addEventListener('click', () => {
+      const msg = `🎂🎈 מזל טוב ענק ${cleanName}! מאחלים לך בריאות, אושר והצלחה רבה — חטיבת יהונתן 187 🫡🎉`;
+      window.open(M.waUrl(canPhone, msg), '_blank');
+    });
+    wrap.querySelector('#mBdayAllBtn').addEventListener('click', () => {
+      M.closeBirthdayModal();
+      M.state.calCat = 'birthday';
+      M.state.calView = 'agenda';
+      M.switchTab('calendar');
+    });
+
+    // Fireworks + confetti canvas loop
+    const canvas = wrap.querySelector('#mBdayCanvas');
+    const ctx = canvas.getContext('2d');
+    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+    resize();
+    const parts = [];
+    const spawnBurst = () => {
+      const cx = Math.random() * canvas.width * 0.8 + canvas.width * 0.1;
+      const cy = Math.random() * canvas.height * 0.45 + canvas.height * 0.08;
+      const col = balloonColors[Math.floor(Math.random() * balloonColors.length)];
+      for (let i = 0; i < 28; i++) {
+        const ang = (Math.PI * 2 * i) / 28 + Math.random() * 0.2;
+        const spd = 1.6 + Math.random() * 3.4;
+        parts.push({ x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 1, col, r: 2 + Math.random() * 2.5 });
+      }
+    };
+    spawnBurst();
+    let tick = 0;
+    const loop = () => {
+      if (!document.getElementById('mBirthdayModal')) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (++tick % 48 === 0) spawnBurst();
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.05;
+        p.life -= 0.018;
+        if (p.life <= 0) { parts.splice(i, 1); continue; }
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.col;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      _bdayRaf = requestAnimationFrame(loop);
+    };
+    _bdayRaf = requestAnimationFrame(loop);
+  };
+
+  // ==================== 12. BRIGADE EMBLEM SHEET ====================
+  M.openEmblemSheet = function () {
+    M.openSheet({
+      title: '🛡️ חטיבת יהונתן 187',
+      sub: `רל״שון 187 • גרסת מובייל ${M.version}`,
+      html: `
+        <div class="m-stack" style="align-items:center;text-align:center">
+          <img src="./icon-192.png" alt="סמל חטיבת יהונתן 187" style="width:120px;height:120px;border-radius:26px;border:3px solid var(--primary);box-shadow:var(--shadow-md)" />
+          <div>
+            <strong style="font-size:17px">מערכת השליטה והלשכה — חטיבת יהונתן 187</strong>
+            <div class="m-subtle" style="margin-top:4px">${M.esc(M.formatHeDate(M.getTodayIsoIl()))} • ${M.esc(M.getHebrewCalendarDate(M.getTodayIsoIl()))}</div>
+          </div>
+          <div class="m-row-wrap" style="justify-content:center">
+            <span class="m-tag m-tag-blue">📅 ${M.state.events.length} אירועים</span>
+            <span class="m-tag m-tag-emerald">📒 ${M.state.contacts.length} אנשי סגל</span>
+            ${M.state.role === 'admin' ? `<span class="m-tag m-tag-amber">✅ ${M.state.tasks.filter(t => !t.completed).length} משימות פתוחות</span>` : ''}
+          </div>
+        </div>`
+    });
+  };
+
+  // ==================== 13. QUICK STICKY NOTES (POST-IT) ====================
+  function loadStickies() {
+    try { return JSON.parse(localStorage.getItem('relashon_m_stickies') || '[]'); } catch (e) { return []; }
+  }
+  function saveStickies(arr) {
+    try { localStorage.setItem('relashon_m_stickies', JSON.stringify(arr)); } catch (e) {}
+  }
+
+  M.openStickyNotesSheet = function () {
+    let pickColor = 'yellow';
+    const render = () => {
+      const notes = loadStickies();
+      M.openSheet({
+        title: '📌 פתקיות מהירות (לשכה)',
+        sub: 'נשמרות מקומית במכשיר שלך לגישה מיידית',
+        html: `
+          <div class="m-stack">
+            <div class="m-card m-card-tight m-form-stack">
+              <textarea id="mStickyInp" rows="2" placeholder="כתוב תזכורת מהירה, מספר טלפון או פתק..." class="m-input"></textarea>
+              <div class="m-row-between">
+                <div class="m-row">
+                  ${[['yellow', '#fef08a'], ['blue', '#bae6fd'], ['green', '#bbf7d0'], ['pink', '#fbcfe8']].map(([c, bg]) =>
+                    `<button type="button" data-st-col="${c}" style="width:28px;height:28px;border-radius:999px;background:${bg};border:2px solid ${pickColor === c ? '#0f172a' : 'transparent'}"></button>`
+                  ).join('')}
+                </div>
+                <button type="button" class="m-btn m-btn-primary m-btn-sm" id="mStickyAddBtn">➕ הוסף פתקית</button>
+              </div>
+            </div>
+            ${notes.length ? `<div class="m-sticky-grid">${notes.map(n => `
+              <div class="m-sticky-card m-sticky-${M.esc(n.color || 'yellow')}">
+                <div class="m-sticky-text">${M.esc(n.text)}</div>
+                <div class="m-row-between" style="font-size:11px;opacity:0.75">
+                  <span>${M.esc(n.date || '')}</span>
+                  <button type="button" data-st-del="${M.esc(n.id)}" style="color:#b91c1c;font-weight:800">✕ מחק</button>
+                </div>
+              </div>`).join('')}</div>`
+            : `<div class="m-empty"><div class="m-empty-ico">📌</div><strong>אין פתקיות עדיין</strong>הוסף פתקית מהירה למעלה</div>`}
+          </div>`,
+        onMount(body) {
+          body.querySelectorAll('[data-st-col]').forEach(b => b.addEventListener('click', () => { pickColor = b.dataset.stCol; render(); }));
+          body.querySelector('#mStickyAddBtn').addEventListener('click', () => {
+            const txt = body.querySelector('#mStickyInp').value.trim();
+            if (!txt) return;
+            const cur = loadStickies();
+            cur.unshift({ id: String(Date.now()), text: txt, color: pickColor, date: M.getNowClockIl() });
+            saveStickies(cur.slice(0, 30));
+            render();
+          });
+          body.querySelectorAll('[data-st-del]').forEach(b => b.addEventListener('click', () => {
+            saveStickies(loadStickies().filter(x => x.id !== b.dataset.stDel));
+            render();
+          }));
+        }
+      });
+    };
+    render();
   };
 })();

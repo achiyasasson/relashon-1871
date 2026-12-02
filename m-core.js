@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.0.0';
+  const APP_VERSION = '17.1.0';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -660,6 +660,24 @@
     zoom: 'Zoom',
     birthday: 'ימי הולדת',
     closed: 'סגור/אישי'
+  };
+
+  // Filter strictly relevant events for RSVP (exclude birthdays, holidays, personal/off days)
+  M.isRelevantRsvpEvent = function (ev) {
+    if (!ev) return false;
+    const cat = M.classifyEvent(ev);
+    if (cat === 'birthday' || cat === 'closed') return false;
+    const title = String(ev.summary || '').trim().toLowerCase();
+    if (!title) return false;
+    if (/יום הולדת|יומולדת|מזל טוב|כניסת שבת|יציאת שבת|ערב חג|חופשה|חופש |רגילה|גימלים|ימי חופש|פגרה|צום |יום כיפור|ראש השנה|פסח|סוכות|שבועות|חנוכה|פורים|תזכורת אישית|אישי|רופא|שיניים|חופשת/.test(title)) {
+      return false;
+    }
+    const atts = M.unifyAttendees(ev);
+    if (!atts.length) return false;
+    if (ev.allDay && atts.length < 2 && !/דיון|אימון|תרגיל|הערכ|סיור|כנס|השתלמות|פ״ע|פ"ע|טקס|בוחן|גיבוש/.test(title)) {
+      return false;
+    }
+    return true;
   };
 
   M.extractZoomUrl = function (ev) {
@@ -1554,7 +1572,9 @@
 
     // Hardware Back Button support
     window.addEventListener('popstate', () => {
-      if (!document.getElementById('mSheet').classList.contains('hidden')) {
+      if (document.getElementById('mBirthdayModal') && M.closeBirthdayModal) {
+        M.closeBirthdayModal();
+      } else if (!document.getElementById('mSheet').classList.contains('hidden')) {
         M.closeSheet();
       } else if (!document.getElementById('mDrawer').classList.contains('hidden')) {
         M.closeDrawer();
@@ -1562,6 +1582,9 @@
         M.closeChatOverlay();
       }
     });
+
+    const brandBtn = document.getElementById('mHeaderBrand');
+    if (brandBtn) brandBtn.addEventListener('click', () => M.openEmblemSheet && M.openEmblemSheet());
 
     // Auth controls
     document.getElementById('mAuthCrestBtn').addEventListener('click', () => window.openYonatanGameModal('defense'));

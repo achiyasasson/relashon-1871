@@ -58,7 +58,7 @@
         const d = M.getEventDateIso(ev);
         if (d < today) return false;
         if (!ev.allDay && ev.end && new Date(ev.end).getTime() < nowMs) return false;
-        return M.unifyAttendees(ev).length > 0;
+        return M.isRelevantRsvpEvent(ev);
       })
       .sort((a, b) => String(a.start).localeCompare(String(b.start)));
 
@@ -69,6 +69,7 @@
     const nextPct = nextAtts.length ? Math.round((nextAcc / nextAtts.length) * 100) : 0;
 
     const pendingTasks = isAdmin ? s.tasks.filter(t => !t.completed).length : 0;
+    const activeDailyToday = isAdmin ? s.tasks.filter(t => !t.completed && M.isDailyAutoTask(t)) : [];
     const pendingRsvpReqs = isAdmin ? s.rsvpChangeRequests.filter(r => r.status === 'pending').length : 0;
     const conflicts = M.detectConflicts();
 
@@ -80,23 +81,42 @@
       .sort((a, b) => String(a.start).localeCompare(String(b.start)))[0] || null;
 
     const dow = M.getDayOfWeekIso(today);
-    const shabbatBadge = (dow === 4 || dow === 5) ? '<span class="m-tag m-tag-amber">🕯️ אוטוטו שבת</span>' : '';
+    const shabbatBadge = (dow === 4 || dow === 5)
+      ? '<button type="button" class="m-shabbat-btn m-ops-hide" id="mOvShabbatBtn">🕯️ אוטוטו שבת ☕</button>'
+      : '';
+
+    const showTicker = localStorage.getItem('relashon_show_ticker') !== 'false';
+    const tickerParts = [
+      `📅 ${M.formatHeDate(today)} (${M.getHebrewCalendarDate(today)})`,
+      `📌 ${todayEvs.length} אירועים ביומן היום`,
+      nextMeeting ? `✅ הדיון הקרוב: ${nextMeeting.summary} (${nextAcc}/${nextAtts.length} אישרו)` : null,
+      isAdmin && pendingTasks ? `📋 ${pendingTasks} משימות לשכה פתוחות` : null,
+      nextBday ? `🎂 יום הולדת קרוב: ${nextBday.summary}` : null
+    ].filter(Boolean).join('   •   ');
 
     main.innerHTML = `
       <div class="m-stack">
+        <!-- Running Daily Ticker (like desktop) -->
+        ${showTicker ? `
+          <div class="m-ticker-bar m-ops-hide">
+            <span class="m-ticker-pill">עדכון חי</span>
+            <div class="m-ticker-viewport"><div class="m-ticker-track">${M.esc(tickerParts)}</div></div>
+          </div>` : ''}
+
         <!-- Hero -->
         <section class="m-hero">
           <div class="m-hero-top">
             <div>
               <h1 class="m-hero-greet">${greet}, ${M.esc(firstName)} 👋</h1>
               <div class="m-hero-date">${M.esc(M.formatHeDate(today))}</div>
-              <div class="m-hero-date">${M.esc(M.getHebrewCalendarDate(today))} ${shabbatBadge}</div>
+              <div class="m-hero-date" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">${M.esc(M.getHebrewCalendarDate(today))} ${shabbatBadge}</div>
             </div>
             <div class="m-hero-clock" id="mOverviewClock">${M.esc(M.getNowClockIl())}</div>
           </div>
           <div class="m-hero-actions">
             <button type="button" class="m-hero-btn" id="mOvQuickSearch">🔍 חיפוש מהיר</button>
             <button type="button" class="m-hero-btn" id="mOvPrintBrief">🖨️ תדריך PDF</button>
+            <button type="button" class="m-hero-btn m-ops-hide" id="mOvStickies">📌 פתקיות</button>
             ${conflicts.length ? `<button type="button" class="m-hero-btn" id="mOvConflicts">⚠️ ${conflicts.length} חפיפות</button>` : ''}
             ${isAdmin ? `<button type="button" class="m-hero-btn" id="mOvTemplates">💬 תבניות WA</button>` : ''}
             ${isAdmin ? `<button type="button" class="m-hero-btn" id="mOvDailyBrief">☀️ תדריך בוקר</button>` : ''}
@@ -120,15 +140,25 @@
             <div class="m-kpi-val" style="color:var(--primary)">${todayEvs.length}</div>
             <div class="m-kpi-lbl">אירועים היום</div>
           </button>
-          <button type="button" class="m-kpi" data-go-tab="${isAdmin ? 'tasks' : 'rsvp'}">
+          <button type="button" class="m-kpi ${isAdmin ? 'kpi-amber' : 'kpi-emerald'}" data-go-tab="${isAdmin ? 'tasks' : 'rsvp'}">
             <div class="m-kpi-val" style="color:${isAdmin ? 'var(--amber)' : 'var(--emerald)'}">${isAdmin ? pendingTasks : (nextAtts.length ? nextPct + '%' : '—')}</div>
             <div class="m-kpi-lbl">${isAdmin ? 'משימות פתוחות' : 'התייצבות קרובה'}</div>
           </button>
-          <button type="button" class="m-kpi" data-go-tab="phonebook">
+          <button type="button" class="m-kpi kpi-emerald" data-go-tab="phonebook">
             <div class="m-kpi-val" style="color:var(--emerald)">${s.contacts.length}</div>
             <div class="m-kpi-lbl">אנשי סגל</div>
           </button>
         </div>
+
+        <!-- Active Daily Task Highlight (Admin) -->
+        ${activeDailyToday.length ? `
+          <button type="button" class="m-daily-task-card" id="mOvGoDailyTasks" style="text-align:right">
+            <div class="m-row-between">
+              <span class="m-daily-banner-pill">🔄 משימה יומית להיום (${activeDailyToday.length})</span>
+              <span class="m-subtle">נמחקת אוטומטית בחצות ←</span>
+            </div>
+            <strong style="font-size:14.5px">${M.esc(activeDailyToday[0].title)}</strong>
+          </button>` : ''}
 
         <!-- Today's Agenda -->
         <section class="m-card">
@@ -163,18 +193,18 @@
           </section>
         ` : ''}
 
-        <!-- Upcoming Birthday Callout (hidden in Ops Mode) -->
+        <!-- Upcoming Birthday Callout (Clickable -> Opens Balloon & Fireworks Card!) -->
         ${nextBday ? `
-          <section class="m-card m-ops-hide" style="border-color:var(--pink);background:var(--pink-soft)">
+          <button type="button" class="m-card m-ops-hide" id="mOvBdayCard" style="border-color:var(--pink);background:linear-gradient(135deg, var(--pink-soft), rgba(168,85,247,0.12));text-align:right;width:100%">
             <div class="m-row-between">
               <div>
-                <div style="font-weight:800;font-size:14.5px">🎂 יום הולדת קרוב!</div>
-                <div style="font-weight:700;margin-top:2px">${M.esc(nextBday.summary)}</div>
+                <div style="font-weight:800;font-size:14.5px;color:var(--pink)">🎂🎈 יום הולדת קרוב — לחץ לחגיגה!</div>
+                <div style="font-weight:800;font-size:15.5px;margin-top:3px">${M.esc(nextBday.summary)}</div>
                 <div class="m-subtle">${M.esc(M.formatHeDate(M.getEventDateIso(nextBday)))}</div>
               </div>
-              <button type="button" class="m-btn m-btn-primary m-btn-sm" id="mOvBdayWish">🎉 ברך</button>
+              <span class="m-btn m-btn-primary m-btn-sm" style="background:linear-gradient(135deg,#ec4899,#8b5cf6)">🎉 חגוג</span>
             </div>
-          </section>
+          </button>
         ` : ''}
       </div>
     `;
@@ -183,19 +213,17 @@
     main.querySelectorAll('[data-go-tab]').forEach(b => b.addEventListener('click', () => M.switchTab(b.dataset.goTab)));
     const qs = main.querySelector('#mOvQuickSearch'); if (qs) qs.addEventListener('click', () => M.openQuickSearch && M.openQuickSearch());
     const pr = main.querySelector('#mOvPrintBrief'); if (pr) pr.addEventListener('click', () => M.openPrintCommandBrief && M.openPrintCommandBrief('day'));
+    const st = main.querySelector('#mOvStickies'); if (st) st.addEventListener('click', () => M.openStickyNotesSheet && M.openStickyNotesSheet());
+    const sh = main.querySelector('#mOvShabbatBtn'); if (sh) sh.addEventListener('click', () => { M.playChime(); M.toast('🕯️ שבת שלום ומבורכת לחטיבת יהונתן 187! ☕'); });
     const cf = main.querySelector('#mOvConflicts'); if (cf) cf.addEventListener('click', () => M.openConflictsSheet());
     const tp = main.querySelector('#mOvTemplates'); if (tp) tp.addEventListener('click', () => M.switchTab('templates'));
     const dbBtn = main.querySelector('#mOvDailyBrief'); if (dbBtn) dbBtn.addEventListener('click', () => M.triggerDailyBriefingTask(true));
+    const goDaily = main.querySelector('#mOvGoDailyTasks'); if (goDaily) goDaily.addEventListener('click', () => M.switchTab('tasks'));
     const reqAlert = main.querySelector('#mOvRsvpReqAlert'); if (reqAlert) reqAlert.addEventListener('click', () => M.switchTab('rsvp'));
     const nextRsvp = main.querySelector('#mOvOpenNextRsvp');
     if (nextRsvp && nextMeeting) nextRsvp.addEventListener('click', () => { s.rsvpEventId = nextMeeting.id; M.switchTab('rsvp'); });
-    const bdayBtn = main.querySelector('#mOvBdayWish');
-    if (bdayBtn && nextBday) {
-      bdayBtn.addEventListener('click', () => {
-        const msg = `🎂 מזל טוב ענק לרגל ${nextBday.summary}! מאחלים בריאות, הצלחה ושמחה — חטיבת יהונתן 187 🫡🎉`;
-        window.open(M.waUrl('', msg), '_blank');
-      });
-    }
+    const bdayCard = main.querySelector('#mOvBdayCard');
+    if (bdayCard && nextBday) bdayCard.addEventListener('click', () => M.openBirthdayModal && M.openBirthdayModal(nextBday));
   };
 
   // ==================== 2. CALENDAR TAB ====================
@@ -478,6 +506,7 @@
             <span class="m-tag m-tag-blue">${M.esc(M.CAT_LABELS[cat] || 'דיון')}</span>
             <span class="m-tag m-tag-gray">${M.esc(M.getHebrewCalendarDate(dIso))}</span>
           </div>
+          ${cat === 'birthday' ? `<button type="button" class="m-btn m-btn-primary m-btn-full m-ops-hide" id="mEvOpenBdayBallons" style="background:linear-gradient(135deg,#ec4899,#8b5cf6)">🎂🎈 פתח כרטיס יום הולדת עם בלונים</button>` : ''}
           ${ev.location ? `<div class="m-card m-card-tight"><strong>📍 מיקום:</strong> ${M.esc(ev.location)}</div>` : ''}
           ${zoom ? `<a class="m-btn m-btn-primary m-btn-full" href="${M.esc(zoom)}" target="_blank" rel="noopener">🎥 הצטרף לפגישת Zoom</a>` : ''}
           ${ev.description ? `<div class="m-card m-card-tight" style="white-space:pre-wrap;font-size:13.5px">${M.esc(ev.description)}</div>` : ''}
@@ -492,6 +521,8 @@
         </div>
       `,
       onMount(body) {
+        const bdayB = body.querySelector('#mEvOpenBdayBallons');
+        if (bdayB) bdayB.addEventListener('click', () => { M.closeSheet(); M.openBirthdayModal && M.openBirthdayModal(ev); });
         const go = body.querySelector('#mEvGoRsvp');
         if (go) go.addEventListener('click', () => { M.state.rsvpEventId = ev.id; M.closeSheet(); M.switchTab('rsvp'); });
         body.querySelector('#mEvIcsBtn').addEventListener('click', () => M.exportIcs([ev], 'event-187.ics'));
@@ -673,9 +704,9 @@
         </div>
       </section>` : '';
 
-    // Filter meetings with attendees
+    // Filter ONLY relevant meetings/exercises for RSVP (no birthdays, holidays, personal events)
     const meetings = s.events
-      .filter(ev => M.unifyAttendees(ev).length > 0 || ev.id === s.rsvpEventId)
+      .filter(ev => M.isRelevantRsvpEvent(ev))
       .filter(ev => s.showPast || M.getEventDateIso(ev) >= today)
       .sort((a, b) => String(a.start).localeCompare(String(b.start)));
 
@@ -752,19 +783,27 @@
             <input id="mRsvpSearchInp" type="search" placeholder="חפש מוזמן..." value="${M.esc(s.rsvpSearch)}" />
           </div>
 
-          <!-- Attendees List -->
+          <!-- Attendees List (with glowing status halo around each person) -->
           <div class="m-stack-sm">
             ${filteredAtts.map((a, i) => {
+              const haloCls = a.status === 'accepted' ? 'm-halo-accepted'
+                : a.status === 'declined' ? 'm-halo-declined'
+                : a.status === 'tentative' ? 'm-halo-tentative'
+                : 'm-halo-pending';
               const stTag = a.status === 'accepted' ? '<span class="m-tag m-tag-emerald">✓ אישר הגעה</span>'
                 : a.status === 'declined' ? '<span class="m-tag m-tag-red">✗ דחה / נבצר</span>'
                 : a.status === 'tentative' ? '<span class="m-tag m-tag-amber">👤 שולח נציג</span>'
                 : '<span class="m-tag m-tag-gray">⏳ ממתין למענה</span>';
+              const initials = String(a.name || '?').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join('') || '?';
               return `
-                <div class="m-rsvp-row" data-att-idx="${i}">
+                <div class="m-rsvp-row ${haloCls}" data-att-idx="${i}">
                   <div class="m-row-between">
-                    <div>
-                      <div style="font-weight:800;font-size:14.5px">${M.esc(a.name)}</div>
-                      <div class="m-subtle">${M.esc(a.role || a.emails[0] || '')}${a.mergedCount > 1 ? ' • <span class="m-tag m-tag-blue">מאוחד</span>' : ''}</div>
+                    <div class="m-row" style="min-width:0;flex:1">
+                      <div class="m-person-avatar">${M.esc(initials)}</div>
+                      <div style="min-width:0">
+                        <div style="font-weight:800;font-size:14.5px" class="m-truncate">${M.esc(a.name)}</div>
+                        <div class="m-subtle m-truncate">${M.esc(a.role || a.emails[0] || '')}${a.mergedCount > 1 ? ' • <span class="m-tag m-tag-blue">מאוחד</span>' : ''}</div>
+                      </div>
                     </div>
                     ${stTag}
                   </div>
@@ -809,10 +848,18 @@
           <div class="m-officer-grid">
             ${rows.map((r, idx) => {
               const col = r.pct >= 70 ? 'var(--emerald)' : r.pct >= 40 ? 'var(--amber)' : 'var(--red)';
+              const haloCls = r.pct >= 70 ? 'm-halo-accepted' : r.pct >= 40 ? 'm-halo-tentative' : 'm-halo-declined';
+              const fn = M.contactFullName(r.c);
+              const init = fn.split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join('') || '?';
               return `
-                <button type="button" class="m-officer-tile" data-off-idx="${idx}" style="border-top:3px solid ${col}">
-                  <strong style="font-size:14px">${M.esc(M.contactFullName(r.c))}</strong>
-                  <span class="m-subtle m-truncate">${M.esc(r.c.role)}</span>
+                <button type="button" class="m-officer-tile ${haloCls}" data-off-idx="${idx}">
+                  <div class="m-row" style="min-width:0">
+                    <div class="m-person-avatar" style="width:34px;height:34px;font-size:13px">${M.esc(init)}</div>
+                    <div style="min-width:0;flex:1">
+                      <strong style="font-size:13.5px;display:block" class="m-truncate">${M.esc(fn)}</strong>
+                      <span class="m-subtle m-truncate" style="display:block">${M.esc(r.c.role)}</span>
+                    </div>
+                  </div>
                   <div class="m-row-between" style="margin-top:4px;font-size:12px;font-weight:800">
                     <span style="color:${col}">${r.pct}%</span>
                     <span class="m-subtle">✓${r.acc} ⏳${r.pend} ✗${r.dec}</span>
@@ -1346,9 +1393,54 @@
     const urgentCnt = s.tasks.filter(t => !t.completed && t.priority === 'urgent').length;
     const doneCnt = s.tasks.filter(t => t.completed).length;
 
+    const todayEvs = s.events
+      .filter(ev => M.getEventDateIso(ev) === today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+    const renderDailyTaskCard = tk => {
+      const isBriefing = /תדריך בוקר|לו״ז יומי|לו"ז יומי/.test(tk.title || '');
+      const previewHtml = isBriefing
+        ? `<div class="m-daily-preview">
+            <div class="m-row-between" style="font-size:12px;font-weight:800;color:var(--text-2)">
+              <span>📅 לו״ז היום (${M.formatHeShort(today)})</span>
+              <span class="m-tag m-tag-blue">${todayEvs.length} אירועים</span>
+            </div>
+            ${todayEvs.length ? todayEvs.slice(0, 5).map(ev => `
+              <div class="m-daily-ev-row">
+                <span class="m-daily-ev-clock">${M.esc(ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start))}</span>
+                <span class="m-truncate" style="flex:1;font-weight:600">${M.esc(ev.summary)}</span>
+              </div>`).join('') + (todayEvs.length > 5 ? `<div class="m-subtle" style="text-align:center">+ עוד ${todayEvs.length - 5} אירועים נוספים</div>` : '')
+            : `<div class="m-subtle">אין אירועים רשומים להיום ביומן</div>`}
+          </div>`
+        : (tk.notes ? `<div class="m-daily-preview"><div class="m-daily-notes-snippet">${M.esc(tk.notes)}</div></div>` : '');
+
+      return `
+        <article class="m-daily-task-card ${tk.completed ? 'done' : ''}">
+          <div class="m-daily-head">
+            <button type="button" class="m-task-check" data-tk-toggle="${M.esc(tk.id)}" aria-label="סמן הושלם">${tk.completed ? '✓' : ''}</button>
+            <div style="flex:1;min-width:0">
+              <div class="m-row-wrap" style="margin-bottom:4px">
+                <span class="m-daily-banner-pill">🔄 משימה יומית • נמחקת בחצות</span>
+                ${tk.assignee ? `<span class="m-tag m-tag-blue">👤 ${M.esc(tk.assignee)}</span>` : ''}
+                ${tk.priority === 'urgent' ? '<span class="m-tag m-tag-red">🔴 דחוף</span>' : ''}
+              </div>
+              <button type="button" style="text-align:right;width:100%" data-tk-open="${M.esc(tk.id)}">
+                <div class="m-task-title" style="font-size:15.5px;margin:0">${M.esc(tk.title)}</div>
+              </button>
+            </div>
+          </div>
+          ${previewHtml}
+          <div class="m-daily-actions">
+            ${isBriefing ? `<button type="button" class="m-btn m-btn-primary-soft m-btn-xs" data-tk-brief-view="${M.esc(tk.id)}">📋 פתח תדריך מלא</button>` : `<button type="button" class="m-btn m-btn-soft m-btn-xs" data-tk-open="${M.esc(tk.id)}">✏️ ערוך</button>`}
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" data-tk-wa="${M.esc(tk.id)}">💬 ${isBriefing ? 'שלח תדריך' : 'תזכורת WA'}</button>
+            ${isBriefing ? `<button type="button" class="m-btn m-btn-soft m-btn-xs" data-tk-brief-refresh="1">🔄 רענן לו״ז</button>` : ''}
+          </div>
+        </article>`;
+    };
+
     const renderTaskCard = tk => {
+      if (M.isDailyAutoTask(tk)) return renderDailyTaskCard(tk);
       const due = M.calculateTaskDueInfo(tk.dueDate, tk.completed);
-      const isDaily = M.isDailyAutoTask(tk);
       const pTag = tk.priority === 'urgent' ? '<span class="m-tag m-tag-red">🔴 דחוף</span>'
         : tk.priority === 'high' ? '<span class="m-tag m-tag-amber">🟠 גבוה</span>'
         : '';
@@ -1357,9 +1449,9 @@
           <button type="button" class="m-task-check" data-tk-toggle="${M.esc(tk.id)}" aria-label="סמן הושלם">${tk.completed ? '✓' : ''}</button>
           <button type="button" class="m-task-body" data-tk-open="${M.esc(tk.id)}">
             <div class="m-task-title">${M.esc(tk.title)}</div>
+            ${tk.notes ? `<div class="m-subtle m-truncate" style="margin-bottom:5px">${M.esc(tk.notes)}</div>` : ''}
             <div class="m-row-wrap">
               ${pTag}
-              ${isDaily ? '<span class="m-tag m-tag-purple">🔄 יומית</span>' : ''}
               ${tk.assignee ? `<span class="m-tag m-tag-blue">👤 ${M.esc(tk.assignee)}</span>` : ''}
               ${due.label ? `<span class="m-tag ${due.overdue ? 'm-tag-red' : 'm-tag-gray'}">📅 ${M.esc(due.label)}</span>` : ''}
             </div>
@@ -1384,7 +1476,14 @@
         </div>
         <div class="m-stack-sm">${curList.length ? curList.map(renderTaskCard).join('') : '<div class="m-card m-empty">אין משימות בעמודה זו</div>'}</div>`;
     } else {
-      listHtml = `<div class="m-stack-sm">${filtered.length ? filtered.map(renderTaskCard).join('') : '<div class="m-card m-empty"><div class="m-empty-ico">✅</div><strong>הרשימה נקייה!</strong>אין משימות תואמות לסינון</div>'}</div>`;
+      const dailyList = filtered.filter(t => M.isDailyAutoTask(t));
+      const regularList = filtered.filter(t => !M.isDailyAutoTask(t));
+      listHtml = filtered.length ? `
+        <div class="m-stack">
+          ${dailyList.length ? `<div class="m-stack-sm"><div class="m-subtle" style="font-weight:800;color:var(--purple)">☀️ משימות יומיות להיום (${dailyList.length})</div>${dailyList.map(renderDailyTaskCard).join('')}</div>` : ''}
+          ${regularList.length ? `<div class="m-stack-sm">${dailyList.length ? `<div class="m-subtle" style="font-weight:800">📋 משימות לשכה שוטפות (${regularList.length})</div>` : ''}${regularList.map(renderTaskCard).join('')}</div>` : ''}
+        </div>`
+        : '<div class="m-card m-empty"><div class="m-empty-ico">✅</div><strong>הרשימה נקייה!</strong>אין משימות תואמות לסינון</div>';
     }
 
     main.innerHTML = `
@@ -1445,9 +1544,42 @@
     }));
 
     main.querySelectorAll('[data-tk-open]').forEach(b => b.addEventListener('click', () => M.openTaskEditSheet(b.dataset.tkOpen)));
+    main.querySelectorAll('[data-tk-brief-refresh]').forEach(b => b.addEventListener('click', () => M.triggerDailyBriefingTask(false).then(() => M.toast('תדריך הבוקר רוענן מהיומן ✓'))));
+    main.querySelectorAll('[data-tk-brief-view]').forEach(b => b.addEventListener('click', () => {
+      const briefTxt = M.buildDailyBriefingText(today);
+      M.openSheet({
+        title: `☀️ תדריך בוקר ולו״ז — ${M.formatHeShort(today)}`,
+        sub: `${todayEvs.length} אירועים היום • ${M.getHebrewCalendarDate(today)}`,
+        html: `
+          <div class="m-stack">
+            ${todayEvs.length ? todayEvs.map(ev => {
+              const atts = M.unifyAttendees(ev);
+              const acc = atts.filter(a => a.status === 'accepted').length;
+              return `<button type="button" class="m-card m-card-tight" style="text-align:right" data-open-ev="${M.esc(ev.id)}">
+                <div class="m-row-between">
+                  <strong style="color:var(--primary-text)" class="m-mono">${M.esc(ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start) + '–' + M.formatIsoClockIl(ev.end))}</strong>
+                  ${atts.length ? `<span class="m-tag m-tag-emerald">✓ ${acc}/${atts.length}</span>` : ''}
+                </div>
+                <div style="font-weight:800;margin-top:3px">${M.esc(ev.summary)}</div>
+                ${ev.location ? `<div class="m-subtle">📍 ${M.esc(ev.location)}</div>` : ''}
+              </button>`;
+            }).join('') : '<div class="m-empty">אין אירועים מתוכננים להיום</div>'}
+          </div>`,
+        footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mBrSheetCopy">📋 העתק ל-WA</button><button type="button" class="m-btn m-btn-emerald" id="mBrSheetWa">💬 שלח ב-WA</button>`,
+        onMount(body, foot) {
+          wireEventCards(body);
+          foot.querySelector('#mBrSheetCopy').addEventListener('click', () => M.copyText(briefTxt, 'תדריך הבוקר הועתק ✓'));
+          foot.querySelector('#mBrSheetWa').addEventListener('click', () => window.open(M.waUrl('', briefTxt), '_blank'));
+        }
+      });
+    }));
     main.querySelectorAll('[data-tk-wa]').forEach(b => b.addEventListener('click', () => {
       const tk = s.tasks.find(x => String(x.id) === String(b.dataset.tkWa));
       if (!tk) return;
+      if (/תדריך בוקר|לו״ז יומי|לו"ז יומי/.test(tk.title || '')) {
+        window.open(M.waUrl('', M.buildDailyBriefingText(today)), '_blank');
+        return;
+      }
       const c = s.contacts.find(x => x.role === tk.assignee || M.contactFullName(x) === tk.assignee);
       const msg = `📌 תזכורת למשימה: *${tk.title}*${tk.dueDate ? '\n📅 יעד: ' + tk.dueDate : ''}${tk.notes ? '\n📝 ' + tk.notes : ''}\n— לשכת 187 🫡`;
       window.open(M.waUrl(c ? c.phone : '', msg), '_blank');
