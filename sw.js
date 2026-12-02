@@ -1,4 +1,4 @@
-const CACHE_NAME="relashon-187-v75",ICON_URL="./icon-192.png";
+const CACHE_NAME="relashon-187-maint-v76",ICON_URL="./icon-192.png";
 self.addEventListener("install",function(){self.skipWaiting()});
 self.addEventListener("activate",function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return k!==CACHE_NAME}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
 self.addEventListener("fetch",function(event){var req=event.request;if(!req||"GET"!==req.method)return;var url;try{url=new URL(req.url)}catch(e){return}if(url.origin!==self.location.origin)return;if("navigate"===req.mode||/\.html?$/i.test(url.pathname)||url.pathname.endsWith("/"))return;if(!/\.(?:css|js|png|svg|ico|webp|json)$/i.test(url.pathname))return;event.respondWith(caches.open(CACHE_NAME).then(function(cache){return cache.match(req).then(function(cached){var net=fetch(req).then(function(res){if(res&&res.ok&&200===res.status)cache.put(req,res.clone());return res}).catch(function(){return cached});return cached||net})}))});
