@@ -449,3 +449,82 @@ html.dark #tabContentCalendar.cal-mobile-fullscreen #calendarDayViewContainer > 
   .blur-3xl, #darkCursorLantern { display: none !important; }
   #brigadeChatModal, #personalAreaModal, #siteIdeasModal { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 }
+
+/* === Phase 3 (v16.0.0): Operational Mode (מצב חמ״ל) & Print Command Brief === */
+body.ops-mode-active #quickPostItWrap,
+body.ops-mode-active #pinnedNotesLayer,
+body.ops-mode-active #lampCordWrap,
+body.ops-mode-active #darkCursorLantern,
+body.ops-mode-active #overviewNextBirthdayCard,
+body.ops-mode-active [onclick*="openYonatanGameModal"] {
+  display: none !important;
+}
+
+#relashonPrintBriefRoot { display: none; }
+
+@media print {
+  body.printing-command-brief > *:not(#relashonPrintBriefRoot) {
+    display: none !important;
+  }
+  body.printing-command-brief {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body.printing-command-brief #relashonPrintBriefRoot {
+    display: block !important;
+    direction: rtl;
+    font-family: Assistant, Arial, sans-serif;
+    color: #0f172a;
+    padding: 16px 20px;
+  }
+  #relashonPrintBriefRoot .pb-header {
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+  #relashonPrintBriefRoot .pb-section {
+    margin-bottom: 18px;
+    page-break-inside: avoid;
+  }
+  #relashonPrintBriefRoot .pb-day-title {
+    font-size: 14px;
+    font-weight: 800;
+    background: #f1f5f9;
+    padding: 6px 10px;
+    border-right: 4px solid #4f46e5;
+    margin: 0 0 8px 0;
+  }
+  #relashonPrintBriefRoot .pb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  #relashonPrintBriefRoot .pb-table th,
+  #relashonPrintBriefRoot .pb-table td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    text-align: right;
+    vertical-align: top;
+  }
+  #relashonPrintBriefRoot .pb-table th {
+    background: #e2e8f0;
+    font-weight: 800;
+  }
+  #relashonPrintBriefRoot .pb-mono {
+    font-family: monospace;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  #relashonPrintBriefRoot .pb-declines {
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: #b91c1c;
+  }
+  #relashonPrintBriefRoot .pb-empty {
+    font-size: 12px;
+    color: #64748b;
+    padding: 6px 0;
+  }
+}
