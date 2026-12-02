@@ -1,4 +1,4 @@
-const CACHE_NAME="relashon-187-v65",STATIC_ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png"],ICON_URL="./icon-192.png";
+const CACHE_NAME="relashon-187-maint-v66",STATIC_ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png"],ICON_URL="./icon-192.png";
 function fetchWithTimeout(req,ms){return new Promise(function(resolve,reject){var done=!1,t=setTimeout(function(){if(!done){done=!0,reject(new Error("SW timeout"))}},ms);fetch(req).then(function(res){if(!done){done=!0,clearTimeout(t),resolve(res)}}).catch(function(err){if(!done){done=!0,clearTimeout(t),reject(err)}})})}
 self.addEventListener("install",function(event){self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(function(cache){return Promise.all(STATIC_ASSETS.map(function(asset){return cache.add(asset).catch(function(){})}))}))});
 self.addEventListener("activate",function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return k!==CACHE_NAME}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
