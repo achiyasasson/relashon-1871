@@ -574,3 +574,27 @@ html.dark #toast {
     width: calc(100vw - 24px) !important;
   }
 }
+
+/* === v16.0.2: Zero Desktop Calendar & Tasks Hover Jumping / Bouncing === */
+.card-luxury:hover,
+html.dark .card-luxury:hover,
+.v11-month-cell:hover,
+.v11-week-ev-block:hover,
+.task-halo-urgent:hover,
+.task-halo-high:hover,
+.task-halo-normal:hover,
+.task-halo-completed:hover,
+#tabContentCalendar [class*="hover:scale-"]:hover,
+#tabContentTasks [class*="hover:scale-"]:hover {
+  transform: none !important;
+}
+.cal-anim-enter {
+  animation: none !important;
+}
+#tabContentTasks .task-halo-urgent:hover,
+#tabContentTasks .task-halo-high:hover,
+#tabContentTasks .task-halo-normal:hover,
+#tabContentTasks .task-halo-completed:hover {
+  outline: none !important;
+  box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.18) !important;
+}

@@ -586,15 +586,16 @@
       if (btn) btn.remove();
       return;
     }
+    var txt = '⚠️ ' + conflicts.length + ' חפיפות';
     if (!btn) {
       btn = document.createElement('button');
       btn.id = 'v16CalConflictPill';
       btn.type = 'button';
       btn.onclick = window.openCalConflictsModal;
-      btn.className = 'mt-2 px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/60 text-amber-800 dark:text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition';
+      btn.className = 'px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/60 text-amber-800 dark:text-amber-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition shrink-0';
       targetBar.appendChild(btn);
     }
-    btn.innerHTML = '<span>⚠️</span><span>זוהו ' + conflicts.length + ' חפיפות בלו״ז הקרוב — לחץ לצפייה</span>';
+    if (btn.textContent !== txt) btn.textContent = txt;
   };
 
   window.openCalConflictsModal = function () {
@@ -1078,7 +1079,7 @@
   if (typeof _origRenderCal === 'function') {
     window.renderActiveCalendarView = function () {
       var res = _origRenderCal.apply(this, arguments);
-      setTimeout(window.updateCalConflictBadge, 40);
+      if (window.currentActiveTab === 'calendar') window.updateCalConflictBadge();
       return res;
     };
   }
