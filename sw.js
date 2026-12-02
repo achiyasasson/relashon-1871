@@ -1,4 +1,4 @@
-const CACHE_NAME="relashon-187-v69",ICON_URL="./icon-192.png";
+const CACHE_NAME="relashon-187-maint-v70",ICON_URL="./icon-192.png";
 self.addEventListener("install",function(){self.skipWaiting()});
 self.addEventListener("activate",function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
 self.addEventListener("push",function(event){var data={};if(event.data)try{data=event.data.json()}catch(e){data={title:"רלש״ון 187",body:event.data.text()}}var title=data.title||"רלש״ון 187 • התראה חדשה",options={body:data.body||"עדכון חדש ממערכת לשכת חטיבה 187",icon:ICON_URL,badge:ICON_URL,vibrate:[200,100,200,100,200],data:data.data||{url:"./"},tag:data.tag||"relashon-notification",renotify:!0,dir:"rtl",lang:"he"};event.waitUntil(self.registration.showNotification(title,options))});
