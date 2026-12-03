@@ -34,9 +34,15 @@
   --radius-lg: 20px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --top-pad: calc(var(--safe-top) + 10px);
   --header-h: 56px;
   --nav-h: 64px;
   --font: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Guarantee clearance below iPhone Notch / Dynamic Island in standalone PWA */
+html.ios-notch-pwa {
+  --top-pad: max(calc(env(safe-area-inset-top, 0px) + 10px), 56px);
 }
 
 html.dark {
@@ -305,14 +311,14 @@ body.ops-mode .m-ops-hide { display: none !important; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(6px + var(--safe-top)) 14px 6px;
+  padding: var(--top-pad) 14px 8px;
   font-size: 12.5px;
   font-weight: 600;
   flex-shrink: 0;
 }
 
-.m-top-banner + .m-top-banner { padding-top: 6px; }
-.m-top-banner:not(.hidden) ~ .m-header { padding-top: 0; height: var(--header-h); }
+.m-top-banner:not(.hidden) ~ .m-top-banner { padding-top: 8px; }
+.m-top-banner:not(.hidden) ~ .m-header { padding-top: 8px; }
 
 .m-banner-ops { background: #b91c1c; color: #fff; }
 .m-banner-offline { background: #b45309; color: #fff; }
@@ -328,14 +334,14 @@ body.ops-mode .m-ops-hide { display: none !important; }
   white-space: nowrap;
 }
 
-/* Top Header */
+/* Top Header — Dynamic Island / Notch Safe (no rigid height clipping!) */
 .m-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: var(--safe-top) 10px 0;
-  height: calc(var(--header-h) + var(--safe-top));
+  padding: var(--top-pad) 12px 8px;
+  min-height: var(--header-h);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -1097,7 +1103,7 @@ html.dark .m-hero {
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-lg);
-  padding-top: var(--safe-top);
+  padding-top: var(--top-pad);
   padding-bottom: var(--safe-bottom);
 }
 
@@ -1254,7 +1260,7 @@ html.dark .m-hero {
 /* ==================== LIVE ALERT & TOAST ==================== */
 .m-live-alert {
   position: fixed;
-  top: calc(10px + var(--safe-top));
+  top: calc(var(--top-pad) + 4px);
   left: 12px;
   right: 12px;
   z-index: 95;
@@ -1282,7 +1288,7 @@ html.dark .m-hero {
 
 .m-toast {
   position: fixed;
-  top: calc(14px + var(--safe-top));
+  top: calc(var(--top-pad) + 6px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 120;
@@ -1297,124 +1303,230 @@ html.dark .m-hero {
   text-align: center;
 }
 
-/* ==================== FULLSCREEN CHAT OVERLAY ==================== */
+/* ==================== FULLSCREEN WHATSAPP-STYLE BRIGADE CHAT ==================== */
 .m-fullscreen-overlay {
   position: fixed;
   inset: 0;
   z-index: 75;
-  background: var(--bg);
+  background: #efeae2;
   display: flex;
   flex-direction: column;
 }
+html.dark .m-fullscreen-overlay { background: #0b141a; }
 
 .m-chat-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  padding-top: var(--safe-top);
+  max-height: 100dvh;
+  overflow: hidden;
   padding-bottom: var(--safe-bottom);
 }
 
 .m-chat-header {
-  height: 56px;
-  padding: 0 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  min-height: 58px;
+  padding: var(--top-pad) 10px 8px;
+  background: #075e54;
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
 }
+html.dark .m-chat-header {
+  background: #1f2c34;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.m-chat-header .m-icon-btn { color: #fff; }
+.m-chat-header .m-subtle { color: rgba(255, 255, 255, 0.78); }
 
 .m-chat-list {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 10px;
+  background: var(--surface);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  padding-bottom: 84px;
 }
 
 .m-room-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: 14px;
+  gap: 12px;
+  padding: 12px 14px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   text-align: right;
   width: 100%;
 }
+.m-room-item:active { background: var(--surface-2); }
+.m-room-unread-dot {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #25d366;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.m-wa-fab {
+  position: fixed;
+  left: 18px;
+  bottom: calc(18px + var(--safe-bottom));
+  z-index: 78;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: #25d366;
+  color: #fff;
+  font-size: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 22px rgba(37, 211, 102, 0.42);
+}
 
 .m-chat-messages {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 12px 10px;
+  overscroll-behavior-y: contain;
+  padding: 10px 10px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: var(--bg);
+  gap: 4px;
+  background-color: #efeae2;
+  background-image: radial-gradient(rgba(11, 20, 26, 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+html.dark .m-chat-messages {
+  background-color: #0b141a;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+.m-chat-messages.wp-olive { background-color: #162118; }
+.m-chat-messages.wp-night { background-color: #070d19; }
+.m-chat-messages.wp-desert { background-color: #262018; }
+.m-chat-messages.wp-blue { background-color: #0c192c; }
+
+.m-chat-date-pill {
+  align-self: center;
+  margin: 8px 0 4px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html.dark .m-chat-date-pill {
+  background: #182229;
+  color: #94a3b8;
 }
 
-.m-chat-messages.wp-olive { background: #1a241b; }
-.m-chat-messages.wp-night { background: #070d19; }
-.m-chat-messages.wp-desert { background: #262018; }
-.m-chat-messages.wp-blue { background: #0c192c; }
+.m-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+}
+.m-msg-row.mine { justify-content: flex-start; }
+.m-msg-row.other { justify-content: flex-end; }
+.m-msg-row.grouped { margin-top: -1px; }
+
+.m-msg-mini-av {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #128c7e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.m-msg-mini-av img { width: 100%; height: 100%; object-fit: cover; }
 
 .m-msg-wrap {
   display: flex;
   flex-direction: column;
-  max-width: 84%;
-  align-self: flex-end;
+  max-width: 82%;
 }
-.m-msg-wrap.mine { align-self: flex-start; }
 
 .m-msg-bubble {
-  padding: 9px 12px;
-  border-radius: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  position: relative;
+  padding: 7px 11px 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #111b21;
   word-break: break-word;
   white-space: pre-wrap;
   font-size: 14.5px;
+  line-height: 1.4;
+  box-shadow: 0 1px 1.5px rgba(11, 20, 26, 0.13);
 }
-.m-msg-wrap.mine .m-msg-bubble {
-  background: var(--primary);
-  color: #fff;
-  border-color: transparent;
+html.dark .m-msg-bubble {
+  background: #202c33;
+  color: #e9edef;
 }
+.m-msg-row.other:not(.grouped) .m-msg-bubble { border-top-left-radius: 3px; }
+.m-msg-row.mine:not(.grouped) .m-msg-bubble { border-top-right-radius: 3px; }
+
+.m-msg-row.mine .m-msg-bubble {
+  background: #d9fdd3;
+  color: #111b21;
+}
+html.dark .m-msg-row.mine .m-msg-bubble {
+  background: #005c4b;
+  color: #e9edef;
+}
+
 .m-msg-sender {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
-  color: var(--primary-text);
   margin-bottom: 2px;
 }
 .m-msg-quote {
   font-size: 12px;
   padding: 5px 8px;
   margin-bottom: 5px;
-  border-right: 3px solid var(--amber);
-  background: rgba(0, 0, 0, 0.08);
+  border-right: 3px solid #06cf9c;
+  background: rgba(0, 0, 0, 0.06);
   border-radius: 6px;
 }
+html.dark .m-msg-quote { background: rgba(0, 0, 0, 0.24); }
 .m-msg-meta {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
   font-size: 10.5px;
-  opacity: 0.72;
-  margin-top: 3px;
+  color: rgba(17, 27, 33, 0.55);
+  margin-top: 2px;
 }
+html.dark .m-msg-meta { color: rgba(233, 237, 239, 0.6); }
+.m-wa-ticks { color: #34b7f1; font-weight: 800; letter-spacing: -1.5px; }
+
 .m-msg-reactions {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: -6px;
+  margin-bottom: 4px;
+  padding: 0 6px;
+  z-index: 2;
 }
 .m-react-pill {
   padding: 2px 7px;
@@ -1425,41 +1537,92 @@ html.dark .m-hero {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
-.m-react-pill.mine { border-color: var(--primary); background: var(--primary-soft); }
+.m-react-pill.mine { border-color: #25d366; background: rgba(37, 211, 102, 0.16); }
+
+.m-chat-scroll-btn {
+  position: absolute;
+  left: 14px;
+  bottom: 74px;
+  z-index: 12;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+}
 
 .m-chat-composer {
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  padding: 8px 10px;
+  background: #f0f2f5;
+  padding: 7px 8px 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   flex-shrink: 0;
 }
+html.dark .m-chat-composer { background: #1f2c34; }
 .m-chat-composer-row {
   display: flex;
   align-items: flex-end;
   gap: 6px;
 }
+.m-chat-input-box {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 3px 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html.dark .m-chat-input-box { background: #2a3942; }
 .m-chat-input {
   flex: 1;
-  min-height: 42px;
-  max-height: 110px;
-  padding: 10px 12px;
-  border-radius: 20px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
+  min-height: 38px;
+  max-height: 112px;
+  padding: 8px 6px;
+  border: 0;
+  background: transparent;
   color: var(--text);
   resize: none;
   outline: none;
   font-size: 15px;
+  line-height: 1.35;
+}
+.m-wa-send-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #25d366;
+  color: #fff;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(37, 211, 102, 0.35);
+}
+.m-chat-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 4px 2px;
 }
 .m-chat-pin-bar {
   padding: 7px 12px;
-  background: var(--amber-soft);
+  background: var(--surface);
   color: var(--text);
   border-bottom: 1px solid var(--border);
+  border-right: 4px solid #25d366;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1467,7 +1630,7 @@ html.dark .m-hero {
   font-size: 12.5px;
 }
 
-/* ==================== YONATAN GAME 2.0 MOBILE MODAL ==================== */
+/* ==================== YONATAN GAME 2.0 MOBILE MODAL (ZERO STRETCH!) ==================== */
 .m-game-modal {
   position: fixed;
   inset: 0;
@@ -1476,20 +1639,22 @@ html.dark .m-hero {
   color: #f8fafc;
   display: flex;
   flex-direction: column;
-  padding: var(--safe-top) 0 var(--safe-bottom);
+  padding: var(--top-pad) 0 var(--safe-bottom);
 }
 .m-game-shell {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 8px 10px;
+  padding: 6px 10px 8px;
   gap: 8px;
+  min-height: 0;
 }
 .m-game-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-shrink: 0;
 }
 .m-game-titles { display: flex; flex-direction: column; min-width: 0; }
 .m-game-titles strong { font-size: 14px; }
@@ -1518,12 +1683,13 @@ html.dark .m-hero {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
+  flex-shrink: 0;
 }
 .m-game-stat {
   background: rgba(30, 41, 59, 0.8);
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 10px;
-  padding: 6px 4px;
+  padding: 5px 4px;
   text-align: center;
 }
 .m-game-stat span { display: block; font-size: 10.5px; color: #94a3b8; }
@@ -1532,20 +1698,34 @@ html.dark .m-hero {
 .m-game-stage {
   position: relative;
   flex: 1;
-  min-height: 240px;
+  min-height: 0;
   border-radius: 16px;
   overflow: hidden;
-  background: #0b1325;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: radial-gradient(circle at 50% 50%, #0d172e 0%, #050a14 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 #yonatanGameCanvas {
-  width: 100%;
-  height: 100%;
-  touch-action: none;
   display: block;
+  aspect-ratio: 720 / 450;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  touch-action: none;
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .m-game-modal { padding: 4px 12px; }
+  .m-game-shell { padding: 2px 4px; gap: 4px; }
+  .m-game-hud { gap: 4px; }
+  .m-game-stat { padding: 2px 4px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .m-game-stat strong { font-size: 13px; }
+  #yonatanGameCanvas { width: auto; height: 100%; max-width: 100%; max-height: 100%; }
 }
 .m-game-overlay {
   position: absolute;
@@ -1592,6 +1772,7 @@ html.dark .m-hero {
   gap: 8px;
   font-size: 12px;
   color: #94a3b8;
+  flex-shrink: 0;
 }
 
 /* ==================== PRINT / PDF COMMAND BRIEF ==================== */
@@ -1842,7 +2023,7 @@ html.dark .m-daily-task-card {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom));
+  padding: calc(16px + var(--top-pad)) 16px calc(20px + var(--safe-bottom));
   overflow: hidden;
 }
 .m-bday-canvas {

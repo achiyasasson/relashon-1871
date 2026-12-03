@@ -248,6 +248,25 @@
     return html;
   }
 
+  const WA_SENDER_COLORS = ['#059669', '#2563eb', '#9333ea', '#d97706', '#dc2626', '#0891b2', '#db2777', '#4f46e5'];
+  function senderColor(email) {
+    let h = 0;
+    const s = String(email || '');
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h) + s.charCodeAt(i);
+    return WA_SENDER_COLORS[Math.abs(h) % WA_SENDER_COLORS.length];
+  }
+
+  function msgDateLabel(m) {
+    if (!m || !m.createdAt || !m.createdAt.toDate) return '';
+    try {
+      const iso = M.getEventDateIso({ start: m.createdAt.toDate().toISOString() });
+      const today = M.getTodayIsoIl();
+      if (iso === today) return 'היום';
+      if (iso === M.addDaysIso(today, -1)) return 'אתמול';
+      return M.formatHeDate(iso);
+    } catch (e) { return ''; }
+  }
+
   function renderChatMessagesList() {
     const box = document.getElementById('mChatMsgsBox');
     if (!box) return;
@@ -255,33 +274,61 @@
     const msgs = q ? chat.messages.filter(m => String(m.text || '').toLowerCase().includes(q)) : chat.messages;
     const isAdmin = M.state.role === 'admin';
 
-    box.innerHTML = `
-      ${chat.messages.length >= chat.msgLimit && chat.msgLimit < 500 ? `<button type="button" class="m-btn m-btn-soft m-btn-xs" style="align-self:center" id="mChatLoadMore">⬆️ טען הודעות קודמות</button>` : ''}
-      ${msgs.length ? msgs.map(m => {
-        const mine = M.normEmail(m.senderEmail) === M.state.email;
-        const ts = m.createdAt && m.createdAt.toDate ? M.formatIsoClockIl(m.createdAt.toDate().toISOString()) : '';
-        const reacts = chat.reactions[m.id] || {};
-        const byEmoji = {};
-        Object.entries(reacts).forEach(([em, rd]) => {
-          if (!rd || !rd.emoji) return;
-          if (!byEmoji[rd.emoji]) byEmoji[rd.emoji] = { count: 0, mine: false };
-          byEmoji[rd.emoji].count++;
-          if (M.normEmail(em) === M.state.email) byEmoji[rd.emoji].mine = true;
-        });
-        const reactHtml = Object.keys(byEmoji).length ? `
-          <div class="m-msg-reactions">
-            ${Object.entries(byEmoji).map(([emj, info]) => `<button type="button" class="m-react-pill ${info.mine ? 'mine' : ''}" data-react-msg="${M.esc(m.id)}" data-react-emj="${M.esc(emj)}">${M.esc(emj)} ${info.count}</button>`).join('')}
-          </div>` : '';
-        return `
-          <div class="m-msg-wrap ${mine ? 'mine' : ''}">
+    let lastDate = '';
+    let lastSender = '';
+    const itemsHtml = msgs.map(m => {
+      const em = M.normEmail(m.senderEmail);
+      const mine = em === M.state.email;
+      const dLbl = msgDateLabel(m);
+      let dateHtml = '';
+      if (dLbl && dLbl !== lastDate) {
+        dateHtml = `<div class="m-chat-date-pill">${M.esc(dLbl)}</div>`;
+        lastDate = dLbl;
+        lastSender = '';
+      }
+      const grouped = lastSender === em;
+      lastSender = em;
+
+      const ts = m.createdAt && m.createdAt.toDate ? M.formatIsoClockIl(m.createdAt.toDate().toISOString()) : '';
+      const prof = M.state.profiles[em] || {};
+      const avUrl = prof.avatarData || '';
+      const avInit = String(m.senderName || em || '?').trim().charAt(0).toUpperCase();
+      const reacts = chat.reactions[m.id] || {};
+      const byEmoji = {};
+      Object.entries(reacts).forEach(([rem, rd]) => {
+        if (!rd || !rd.emoji) return;
+        if (!byEmoji[rd.emoji]) byEmoji[rd.emoji] = { count: 0, mine: false };
+        byEmoji[rd.emoji].count++;
+        if (M.normEmail(rem) === M.state.email) byEmoji[rd.emoji].mine = true;
+      });
+      const reactHtml = Object.keys(byEmoji).length ? `
+        <div class="m-msg-reactions" style="justify-content:${mine ? 'flex-start' : 'flex-end'}">
+          ${Object.entries(byEmoji).map(([emj, info]) => `<button type="button" class="m-react-pill ${info.mine ? 'mine' : ''}" data-react-msg="${M.esc(m.id)}" data-react-emj="${M.esc(emj)}">${M.esc(emj)} ${info.count}</button>`).join('')}
+        </div>` : '';
+
+      const avHtml = !mine
+        ? (!grouped
+          ? `<div class="m-msg-mini-av" style="background:${senderColor(em)}">${avUrl ? `<img src="${M.esc(avUrl)}" alt="" />` : M.esc(avInit)}</div>`
+          : `<div style="width:28px;flex-shrink:0"></div>`)
+        : '';
+
+      return `${dateHtml}
+        <div class="m-msg-row ${mine ? 'mine' : 'other'} ${grouped ? 'grouped' : ''}">
+          <div class="m-msg-wrap">
             <div class="m-msg-bubble" data-msg-tap="${M.esc(m.id)}">
-              ${!mine ? `<div class="m-msg-sender">${M.esc(m.senderName || m.senderEmail)}</div>` : ''}
+              ${!mine && !grouped ? `<div class="m-msg-sender" style="color:${senderColor(em)}">${M.esc(m.senderName || m.senderEmail)}</div>` : ''}
               <div>${formatChatText(m.text)}</div>
-              <div class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span>✓✓</span>' : ''}</div>
+              <div class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span class="m-wa-ticks">✓✓</span>' : ''}</div>
             </div>
             ${reactHtml}
-          </div>`;
-      }).join('') : `<div class="m-empty"><div class="m-empty-ico">💬</div><strong>אין הודעות עדיין</strong>שלח את ההודעה הראשונה!</div>`}
+          </div>
+          ${avHtml}
+        </div>`;
+    }).join('');
+
+    box.innerHTML = `
+      ${chat.messages.length >= chat.msgLimit && chat.msgLimit < 500 ? `<button type="button" class="m-btn m-btn-soft m-btn-xs" style="align-self:center;margin-bottom:6px" id="mChatLoadMore">⬆️ טען הודעות קודמות</button>` : ''}
+      ${msgs.length ? itemsHtml : `<div class="m-empty"><div class="m-empty-ico">💬</div><strong>אין הודעות עדיין</strong>שלח את ההודעה הראשונה!</div>`}
     `;
 
     const lm = box.querySelector('#mChatLoadMore');
@@ -298,7 +345,7 @@
         html: `
           <div class="m-stack">
             <div class="m-row-between" style="justify-content:space-around">
-              ${['👍', '❤️', '😂', '🫡', '🔥'].map(emj => `<button type="button" class="m-btn m-btn-soft" style="font-size:20px;min-width:48px" data-pick-emj="${emj}">${emj}</button>`).join('')}
+              ${['👍', '❤️', '😂', '🫡', '🔥', '🙏'].map(emj => `<button type="button" class="m-btn m-btn-soft" style="font-size:21px;min-width:44px" data-pick-emj="${emj}">${emj}</button>`).join('')}
             </div>
             <div class="m-btn-stack">
               <button type="button" class="m-btn m-btn-soft m-btn-full" id="mMsgReplyAct">↩️ השב להודעה</button>
@@ -378,24 +425,24 @@
     const root = document.getElementById('mChatRoot');
     if (!root) return;
     const readMap = getLastReadMap();
+    const nowMs = Date.now();
 
     if (!chat.activeRoomId) {
-      // Room list screen
+      // WhatsApp-style Room List Screen
       const q = chat.roomSearch.trim().toLowerCase();
       const rooms = chat.rooms.filter(r => !q || roomDisplayTitle(r).toLowerCase().includes(q) || String(r.lastMessage || '').toLowerCase().includes(q));
       root.innerHTML = `
         <div class="m-chat-header">
           <div class="m-row">
-            <button type="button" class="m-icon-btn" id="mChatCloseBtn">✕</button>
-            <strong style="font-size:16px">💬 צ׳אט חטיבתי 187</strong>
+            <button type="button" class="m-icon-btn" id="mChatCloseBtn" aria-label="סגור">✕</button>
+            <strong style="font-size:17px">צ׳אט חטיבת 187</strong>
           </div>
           <div class="m-row">
-            <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mChatNewBtn">➕ שיחה חדשה</button>
-            <button type="button" class="m-icon-btn" id="mChatPrefsBtn" title="הגדרות">⚙️</button>
+            <button type="button" class="m-icon-btn" id="mChatPrefsBtn" title="הגדרות וזמינות">⚙️</button>
           </div>
         </div>
-        <div style="padding:10px 10px 0">
-          <div class="m-search-bar"><span class="m-search-ico">🔍</span><input id="mChatRoomSrch" type="search" placeholder="חפש שיחה..." value="${M.esc(chat.roomSearch)}" /></div>
+        <div style="padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border)">
+          <div class="m-search-bar"><span class="m-search-ico">🔍</span><input id="mChatRoomSrch" type="search" placeholder="חפש שיחה או הודעה..." value="${M.esc(chat.roomSearch)}" /></div>
         </div>
         <div class="m-chat-list">
           ${rooms.map(r => {
@@ -403,22 +450,32 @@
             const upd = r.updatedAt && r.updatedAt.toMillis ? r.updatedAt.toMillis() : 0;
             const unread = upd > (readMap[r.id] || 0) && M.normEmail(r.lastSenderEmail) !== M.state.email;
             const tStr = r.updatedAt && r.updatedAt.toDate ? M.formatIsoClockIl(r.updatedAt.toDate().toISOString()) : '';
+            const otherEm = r.type === 'dm' ? (r.members || []).find(e => M.normEmail(e) !== M.state.email) : '';
+            const otherProf = otherEm ? M.state.profiles[otherEm] : null;
+            const otherOnline = otherProf && otherProf.lastSeen && otherProf.lastSeen.toMillis && (nowMs - otherProf.lastSeen.toMillis()) < 300000;
+            const avContent = r.id === 'room_general'
+              ? '<img src="./icon-192.png" alt="" />'
+              : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : (r.type === 'group' ? '👥' : M.esc(title.charAt(0))));
             return `
               <button type="button" class="m-room-item" data-open-room="${M.esc(r.id)}">
-                <div class="m-avatar">${r.id === 'room_general' ? '🛡️' : r.type === 'group' ? '👥' : M.esc(title.charAt(0))}</div>
+                <div class="m-rel">
+                  <div class="m-avatar" style="width:48px;height:48px;background:${r.type === 'dm' ? senderColor(otherEm) : 'var(--primary-soft)'};color:#fff">${avContent}</div>
+                  ${otherOnline ? '<span style="position:absolute;bottom:1px;right:1px;width:12px;height:12px;border-radius:50%;background:#25d366;border:2px solid var(--surface)"></span>' : ''}
+                </div>
                 <div style="flex:1;min-width:0">
                   <div class="m-row-between">
-                    <strong class="m-truncate" style="font-size:14.5px">${M.esc(title)}</strong>
-                    <span class="m-subtle">${M.esc(tStr)}</span>
+                    <strong class="m-truncate" style="font-size:15px">${M.esc(title)}</strong>
+                    <span class="m-subtle" style="color:${unread ? '#25d366' : ''};font-weight:${unread ? '800' : '400'}">${M.esc(tStr)}</span>
                   </div>
-                  <div class="m-row-between">
-                    <span class="m-subtle m-truncate">${M.esc(r.lastMessage || 'אין הודעות עדיין')}</span>
-                    ${unread ? '<span class="m-tag m-tag-blue">חדש</span>' : ''}
+                  <div class="m-row-between" style="margin-top:2px">
+                    <span class="m-subtle m-truncate">${r.lastSenderName && r.id !== 'dm' ? M.esc(r.lastSenderName) + ': ' : ''}${M.esc(r.lastMessage || 'אין הודעות עדיין')}</span>
+                    ${unread ? '<span class="m-room-unread-dot">1</span>' : ''}
                   </div>
                 </div>
               </button>`;
           }).join('')}
-        </div>`;
+        </div>
+        <button type="button" class="m-wa-fab" id="mChatNewBtn" aria-label="שיחה חדשה" title="שיחה חדשה">💬</button>`;
 
       root.querySelector('#mChatCloseBtn').addEventListener('click', () => M.closeChatOverlay());
       root.querySelector('#mChatNewBtn').addEventListener('click', openNewChatSheet);
@@ -427,26 +484,41 @@
       if (rs) rs.addEventListener('input', () => { chat.roomSearch = rs.value; renderChatUI(); const el = document.getElementById('mChatRoomSrch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
       root.querySelectorAll('[data-open-room]').forEach(b => b.addEventListener('click', () => enterChatRoom(b.dataset.openRoom)));
     } else {
-      // Active Room Screen
+      // WhatsApp-style Active Room Screen
       const room = chat.rooms.find(r => r.id === chat.activeRoomId) || { id: chat.activeRoomId };
       const title = roomDisplayTitle(room);
       const wpCls = chat.wallpaper !== 'classic' ? 'wp-' + chat.wallpaper : '';
+      const onlineCount = Object.values(M.state.profiles).filter(p => p && p.lastSeen && p.lastSeen.toMillis && (nowMs - p.lastSeen.toMillis()) < 300000).length;
+      const otherEm = room.type === 'dm' ? (room.members || []).find(e => M.normEmail(e) !== M.state.email) : '';
+      const otherProf = otherEm ? M.state.profiles[otherEm] : null;
+      const subTxt = room.id === 'room_general'
+        ? `ערוץ חטיבתי • ${onlineCount} מחוברים כעת`
+        : (room.type === 'dm'
+          ? (otherProf && otherProf.lastSeen && otherProf.lastSeen.toMillis && (nowMs - otherProf.lastSeen.toMillis()) < 300000 ? '🟢 מחובר/ת עכשיו' : (otherProf && otherProf.statusText ? otherProf.statusText : 'שיחה אישית'))
+          : `${(room.members || []).length} משתתפים`);
+
+      const emojis = ['🫡', '👍', '❤️', '🔥', '✅', '😂', '🙏', '👏', '🎯', '📍', '⏰', '📞', '📋', '💪', '🎉', '⚠️'];
+      const snips = ['🫡 קיבלתי, בטיפול מיידי', '✅ מאשר הגעה לדיון', '📍 בדרך לחמ״ל 187', '⏰ מתעכב בכ-10 דקות', '📞 אשמח לשיחה קצרה כשפנוי'];
+
       root.innerHTML = `
         <div class="m-chat-header">
-          <div class="m-row" style="min-width:0;flex:1">
-            <button type="button" class="m-icon-btn" id="mChatBackBtn">➔</button>
-            <div style="min-width:0">
+          <div class="m-row" style="min-width:0;flex:1" id="mChatHeadInfoTap">
+            <button type="button" class="m-icon-btn" id="mChatBackBtn" aria-label="חזרה">➔</button>
+            <div class="m-avatar" style="width:38px;height:38px;font-size:15px;background:rgba(255,255,255,0.2);color:#fff">
+              ${room.id === 'room_general' ? '<img src="./icon-192.png" alt="" />' : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : M.esc(title.charAt(0)))}
+            </div>
+            <div style="min-width:0;flex:1">
               <strong class="m-truncate" style="display:block;font-size:15px">${M.esc(title)}</strong>
-              <span class="m-subtle">${room.id === 'room_general' ? 'ערוץ חטיבתי משותף' : (room.members ? room.members.length + ' משתתפים' : 'שיחה')}</span>
+              <span class="m-subtle m-truncate" style="display:block;font-size:11.5px">${M.esc(subTxt)}</span>
             </div>
           </div>
           <div class="m-row">
             <button type="button" class="m-icon-btn" id="mChatToggleSrch" title="חיפוש">🔍</button>
-            <button type="button" class="m-icon-btn" id="mChatInfoBtn" title="פרטי שיחה">ℹ️</button>
+            <button type="button" class="m-icon-btn" id="mChatInfoBtn" title="פרטי שיחה">⋮</button>
           </div>
         </div>
 
-        ${chat.searchQuery !== null && chat.showSearch ? `
+        ${chat.showSearch ? `
           <div style="padding:6px 10px;background:var(--surface);border-bottom:1px solid var(--border)">
             <div class="m-search-bar"><span class="m-search-ico">🔍</span><input id="mChatInSrch" type="search" placeholder="חפש בשיחה..." value="${M.esc(chat.searchQuery)}" /></div>
           </div>` : ''}
@@ -458,27 +530,51 @@
           </div>` : ''}
 
         <div id="mChatMsgsBox" class="m-chat-messages ${wpCls}"></div>
+        <button type="button" id="mChatScrollBtn" class="m-chat-scroll-btn hidden" aria-label="גלול למטה">↓</button>
 
         <div class="m-chat-composer">
           ${chat.replyTo ? `
-            <div class="m-row-between" style="padding:6px 10px;background:var(--surface-2);border-radius:10px;border-right:3px solid var(--primary);font-size:12.5px">
-              <span class="m-truncate">↩️ <strong>${M.esc(chat.replyTo.senderName || '')}:</strong> ${M.esc(String(chat.replyTo.text || '').slice(0, 60))}</span>
+            <div class="m-row-between" style="padding:6px 10px;background:var(--surface);border-radius:12px;border-right:4px solid #25d366;font-size:12.5px">
+              <span class="m-truncate">↩️ <strong>${M.esc(chat.replyTo.senderName || '')}:</strong> ${M.esc(String(chat.replyTo.text || '').slice(0, 65))}</span>
               <button type="button" class="m-icon-btn-sm" id="mChatCancelReply">✕</button>
             </div>` : ''}
-          <div class="m-pills" id="mChatQuickSnips">
-            ${['🫡 קיבלתי, בטיפול', '✅ מאשר הגעה', '📍 בדרך לחמ״ל', '⏰ מתעכב 10 דק׳'].map(sn => `<button type="button" class="m-pill" data-snip="${M.esc(sn)}">${sn}</button>`).join('')}
-          </div>
+
+          ${chat.tray === 'emoji' ? `
+            <div class="m-chat-tray">
+              ${emojis.map(e => `<button type="button" class="m-btn m-btn-soft m-btn-xs" style="font-size:20px;min-width:40px" data-ins-emj="${e}">${e}</button>`).join('')}
+            </div>` : ''}
+
+          ${chat.tray === 'snips' ? `
+            <div class="m-pills">
+              ${snips.map(sn => `<button type="button" class="m-pill" data-snip="${M.esc(sn)}">${sn}</button>`).join('')}
+            </div>` : ''}
+
           <div class="m-chat-composer-row">
-            <textarea id="mChatInput" class="m-chat-input" rows="1" placeholder="כתוב הודעה..."></textarea>
-            <button type="button" id="mChatSendBtn" class="m-btn m-btn-primary" style="border-radius:999px;min-width:44px">➤</button>
+            <div class="m-chat-input-box">
+              <button type="button" class="m-icon-btn-sm" id="mChatEmojiToggle" title="אימוג׳ים" style="font-size:19px">😊</button>
+              <textarea id="mChatInput" class="m-chat-input" rows="1" placeholder="הודעה"></textarea>
+              <button type="button" class="m-icon-btn-sm" id="mChatSnipsToggle" title="קיצורי לשכה" style="font-size:17px">⚡</button>
+            </div>
+            <button type="button" id="mChatSendBtn" class="m-wa-send-btn" aria-label="שלח">➤</button>
           </div>
         </div>
       `;
 
       renderChatMessagesList();
-      root.querySelector('#mChatBackBtn').addEventListener('click', () => { cleanupMsgListeners(); chat.activeRoomId = null; renderChatUI(); });
+      const box = root.querySelector('#mChatMsgsBox');
+      const scrollBtn = root.querySelector('#mChatScrollBtn');
+      if (box && scrollBtn) {
+        box.addEventListener('scroll', () => {
+          const farUp = (box.scrollHeight - box.scrollTop - box.clientHeight) > 140;
+          scrollBtn.classList.toggle('hidden', !farUp);
+        });
+        scrollBtn.addEventListener('click', () => { box.scrollTop = box.scrollHeight; });
+      }
+
+      root.querySelector('#mChatBackBtn').addEventListener('click', e => { e.stopPropagation(); cleanupMsgListeners(); chat.activeRoomId = null; chat.tray = null; renderChatUI(); });
       root.querySelector('#mChatToggleSrch').addEventListener('click', () => { chat.showSearch = !chat.showSearch; if (!chat.showSearch) chat.searchQuery = ''; renderChatUI(); });
       root.querySelector('#mChatInfoBtn').addEventListener('click', () => openChatInfoSheet(room));
+      root.querySelector('#mChatHeadInfoTap').addEventListener('click', () => openChatInfoSheet(room));
       const inSrch = root.querySelector('#mChatInSrch');
       if (inSrch) inSrch.addEventListener('input', () => { chat.searchQuery = inSrch.value; renderChatMessagesList(); });
       const unpin = root.querySelector('#mChatUnpinBtn');
@@ -489,14 +585,33 @@
       if (cr) cr.addEventListener('click', () => { chat.replyTo = null; renderChatUI(); });
 
       const inp = root.querySelector('#mChatInput');
+      const autoResize = () => { inp.style.height = 'auto'; inp.style.height = Math.min(112, inp.scrollHeight) + 'px'; };
+      inp.addEventListener('input', autoResize);
+
+      root.querySelector('#mChatEmojiToggle').addEventListener('click', () => {
+        const curTxt = inp.value;
+        chat.tray = chat.tray === 'emoji' ? null : 'emoji';
+        renderChatUI();
+        const ni = document.getElementById('mChatInput'); if (ni) { ni.value = curTxt; ni.focus(); }
+      });
+      root.querySelector('#mChatSnipsToggle').addEventListener('click', () => {
+        const curTxt = inp.value;
+        chat.tray = chat.tray === 'snips' ? null : 'snips';
+        renderChatUI();
+        const ni = document.getElementById('mChatInput'); if (ni) { ni.value = curTxt; ni.focus(); }
+      });
+
       const doSend = async () => {
         const val = inp.value;
         if (!val.trim()) return;
         inp.value = '';
+        autoResize();
+        chat.tray = null;
         try { await sendChatMessage(val); } catch (e) { M.toast('שגיאה בשליחת ההודעה'); }
       };
       root.querySelector('#mChatSendBtn').addEventListener('click', doSend);
-      root.querySelectorAll('[data-snip]').forEach(b => b.addEventListener('click', () => { inp.value = (inp.value ? inp.value + ' ' : '') + b.dataset.snip; inp.focus(); }));
+      root.querySelectorAll('[data-ins-emj]').forEach(b => b.addEventListener('click', () => { inp.value += b.dataset.insEmj; autoResize(); inp.focus(); }));
+      root.querySelectorAll('[data-snip]').forEach(b => b.addEventListener('click', () => { inp.value = (inp.value ? inp.value + ' ' : '') + b.dataset.snip; autoResize(); inp.focus(); }));
     }
   }
 

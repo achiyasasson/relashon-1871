@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.1.0';
+  const APP_VERSION = '17.2.0';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -1397,7 +1397,7 @@
     const hTitle = document.getElementById('mHeaderTitle');
     const hSub = document.getElementById('mHeaderSub');
     if (hTitle) hTitle.textContent = pair[0];
-    if (hSub) hSub.textContent = pair[1];
+    if (hSub) hSub.textContent = M.state.role === 'viewer' ? `👁️ מצב צפייה • ${pair[1]}` : pair[1];
 
     M.renderCurrentView();
     if (!skipScroll) {
@@ -1569,6 +1569,9 @@
       M.syncLiveFromAppsScript(false);
     });
     window.addEventListener('offline', updateOfflineBanner);
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
+    });
 
     // Hardware Back Button support
     window.addEventListener('popstate', () => {

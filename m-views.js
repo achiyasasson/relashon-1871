@@ -380,7 +380,8 @@
     }
 
     const personOpts = s.contacts.map(c => {
-      const val = M.normEmail(c.email || c.workEmail) || M.contactFullName(c);
+      const redact = !isAdmin && (c.redacted || M.isSeniorContact(c));
+      const val = redact ? M.contactFullName(c) : (M.normEmail(c.email || c.workEmail) || M.contactFullName(c));
       const lbl = `${c.role ? c.role + ' — ' : ''}${M.contactFullName(c)}`;
       return `<option value="${M.esc(val)}" ${s.calPerson === val ? 'selected' : ''}>${M.esc(lbl)}</option>`;
     }).join('');
@@ -704,6 +705,25 @@
         </div>
       </section>` : '';
 
+    const viewerReqs = !isAdmin ? s.rsvpChangeRequests.slice(0, 5) : [];
+    const viewerReqsHtml = (!isAdmin && viewerReqs.length) ? `
+      <section class="m-card m-card-tight">
+        <div class="m-card-header" style="margin-bottom:6px">
+          <h2 class="m-section-title" style="font-size:14px">📋 הבקשות שלי לרל״ש (${viewerReqs.length})</h2>
+        </div>
+        <div class="m-stack-sm">
+          ${viewerReqs.map(r => {
+            const badge = r.status === 'approved' ? '<span class="m-tag m-tag-emerald">✓ אושר ועדכן</span>'
+              : r.status === 'rejected' ? '<span class="m-tag m-tag-red">✕ נדחה</span>'
+              : '<span class="m-tag m-tag-amber">⏳ ממתין לרל״ש</span>';
+            return `<div class="m-row-between" style="font-size:13px;padding:4px 0;border-bottom:1px solid var(--border)">
+              <div style="min-width:0"><strong class="m-truncate" style="display:block">${M.esc(r.eventTitle)}</strong>${r.reason ? `<span class="m-subtle">${M.esc(r.reason)}</span>` : ''}</div>
+              ${badge}
+            </div>`;
+          }).join('')}
+        </div>
+      </section>` : '';
+
     // Filter ONLY relevant meetings/exercises for RSVP (no birthdays, holidays, personal events)
     const meetings = s.events
       .filter(ev => M.isRelevantRsvpEvent(ev))
@@ -802,7 +822,7 @@
                       <div class="m-person-avatar">${M.esc(initials)}</div>
                       <div style="min-width:0">
                         <div style="font-weight:800;font-size:14.5px" class="m-truncate">${M.esc(a.name)}</div>
-                        <div class="m-subtle m-truncate">${M.esc(a.role || a.emails[0] || '')}${a.mergedCount > 1 ? ' • <span class="m-tag m-tag-blue">מאוחד</span>' : ''}</div>
+                        <div class="m-subtle m-truncate">${M.esc(a.role || (!isAdmin && a.contact && M.isSeniorContact(a.contact) ? 'פיקוד בכיר' : (a.emails[0] || '')))}${a.mergedCount > 1 ? ' • <span class="m-tag m-tag-blue">מאוחד</span>' : ''}</div>
                       </div>
                     </div>
                     ${stTag}
@@ -875,6 +895,7 @@
     main.innerHTML = `
       <div class="m-stack">
         ${adminInboxHtml}
+        ${viewerReqsHtml}
         <div class="m-row">
           <div class="m-segment" style="flex:1">
             <button type="button" class="m-segment-btn ${s.rsvpMode === 'meetings' ? 'active' : ''}" data-rsvp-mode="meetings">לפי דיונים</button>
