@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.3.0';
+  const APP_VERSION = '17.3.1';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',

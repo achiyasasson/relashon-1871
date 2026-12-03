@@ -233,7 +233,7 @@
   }
 
   function formatChatText(raw) {
-    let html = M.esc(raw || '');
+    let html = M.esc(String(raw || '').trim());
     // Quote prefix "> sender: snippet\n"
     html = html.replace(/^&gt; ([^\n]+)\n/, '<div class="m-msg-quote">$1</div>');
     // Inline formatting
@@ -315,11 +315,7 @@
       return `${dateHtml}
         <div class="m-msg-row ${mine ? 'mine' : 'other'} ${grouped ? 'grouped' : ''}">
           <div class="m-msg-wrap">
-            <div class="m-msg-bubble" data-msg-tap="${M.esc(m.id)}">
-              ${!mine && !grouped ? `<div class="m-msg-sender" style="color:${senderColor(em)}">${M.esc(m.senderName || m.senderEmail)}</div>` : ''}
-              <span class="m-msg-body-line">${formatChatText(m.text)}</span>
-              <span class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span class="m-wa-ticks">✓✓</span>' : ''}</span>
-            </div>
+            <div class="m-msg-bubble" data-msg-tap="${M.esc(m.id)}">${!mine && !grouped ? `<div class="m-msg-sender" style="color:${senderColor(em)}">${M.esc(m.senderName || m.senderEmail)}</div>` : ''}<span class="m-msg-body-line">${formatChatText(m.text)}</span><span class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span class="m-wa-ticks">✓✓</span>' : ''}</span></div>
             ${reactHtml}
           </div>
           ${avHtml}
