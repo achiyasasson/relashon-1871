@@ -417,6 +417,16 @@
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
     await batch.commit();
+    // Send real background FCM Web Push to other room members (works even when app is closed!)
+    const activeRoom = chat.rooms.find(r => r.id === chat.activeRoomId) || { id: chat.activeRoomId };
+    M.sendCloudPush({
+      target: 'chat',
+      roomId: chat.activeRoomId,
+      roomMembers: activeRoom.members || [],
+      title: `💬 ${M.state.displayName || M.state.email.split('@')[0]} (${roomDisplayTitle(activeRoom)})`,
+      body: clean.slice(0, 180),
+      tag: 'chat-' + chat.activeRoomId
+    });
   }
 
   function renderChatUI() {
@@ -1104,6 +1114,7 @@
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
               });
               M.toast('בקשת העדכון נשלחה לרל״ש ✓');
+              M.sendCloudPush({ target: 'admin', title: '🪪 בקשת עדכון אלפון', body: `${M.state.displayName || M.state.email}: ${det.slice(0, 140)}`, tag: 'pb-upd' });
               M.closeSheet();
             });
           }
@@ -1174,6 +1185,7 @@
               createdAt: firebase.firestore.FieldValue.serverTimestamp()
             });
             M.toast('תודה! הרעיון נשלח לרל״ש ✓');
+            M.sendCloudPush({ target: 'admin', title: '💡 רעיון חדש באתר', body: `${M.state.displayName || M.state.email}: ${String(fd.get('title') || '').slice(0, 120)}`, tag: 'idea' });
             M.closeSheet();
           });
           body.querySelectorAll('[data-idea-done]').forEach(b => b.addEventListener('click', async () => {
@@ -1262,37 +1274,40 @@
     render();
   };
 
-  // ==================== 8. NOTIFICATIONS & PWA INSTALL GUIDE ====================
+  // ==================== 8. NOTIFICATIONS & BACKGROUND PUSH (FCM) ====================
   M.openNotifGuideSheet = function () {
     const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     const hasNotifApi = 'Notification' in window;
     const perm = hasNotifApi ? Notification.permission : 'unsupported';
     const hasSw = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller;
+    const hasFcm = !!M.state.fcmToken;
     const osOpen = localStorage.getItem('relashon_notif_os_open') !== 'false';
+    const isAdmin = M.state.role === 'admin';
 
     M.openSheet({
-      title: '🔔 התראות והתקנה בטלפון',
+      title: '🔔 התראות Push בטלפון',
       html: `
         <div class="m-stack">
           <div class="m-card m-card-tight m-stack-sm">
             <strong>סטטוס התראות במכשיר:</strong>
-            <div class="m-tag ${perm === 'granted' ? 'm-tag-emerald' : perm === 'denied' ? 'm-tag-red' : 'm-tag-amber'}" style="align-self:flex-start">
-              ${perm === 'granted' ? '✅ הרשאת התראות מאושרת' : perm === 'denied' ? '⛔ נחסם בהגדרות הטלפון/דפדפן' : isIos && !isStandalone ? '📲 באייפון חובה לפתוח מהאייקון במסך הבית' : '⏳ טרם אושרה הרשאה'}
+            <div class="m-tag ${perm === 'granted' && hasFcm ? 'm-tag-emerald' : perm === 'denied' ? 'm-tag-red' : 'm-tag-amber'}" style="align-self:flex-start">
+              ${perm === 'granted' && hasFcm ? '✅ מחובר להתראות Push גם כשהאתר סגור!' : perm === 'granted' ? '⏳ הרשאה מאושרת — לוחץ חיבור לענן...' : perm === 'denied' ? '⛔ נחסם בהגדרות הטלפון/דפדפן' : isIos && !isStandalone ? '📲 באייפון חובה לפתוח מהאייקון במסך הבית' : '⏳ טרם הופעלו התראות'}
             </div>
 
             <div class="m-subtle" style="font-size:12px;display:flex;flex-wrap:wrap;gap:6px">
-              <span>API: ${hasNotifApi ? '✓' : '✕'}</span> •
-              <span>SW: ${hasSw ? '✓ פעיל' : '⏳ נטען'}</span> •
-              <span>מסך בית: ${isStandalone ? '✓ כן' : 'דפדפן'}</span>
+              <span>הרשאה: ${perm === 'granted' ? '✓' : '✕'}</span> •
+              <span>SW: ${hasSw ? '✓' : '⏳'}</span> •
+              <span>טוקן ענן: <strong id="mNgFcmLbl">${hasFcm ? '✓ רשום' : 'לא רשום'}</strong></span> •
+              <span>שרת Push: <strong id="mNgSrvLbl">בודק...</strong></span>
             </div>
 
             <div id="mNgDiagMsg" class="m-subtle hidden" style="padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)"></div>
 
             <div class="m-btn-stack">
-              ${perm !== 'granted' ? `<button type="button" class="m-btn m-btn-primary m-btn-full" id="mNgEnable">🔔 הפעל ואשר התראות בטלפון</button>` : ''}
-              <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mNgTestNow">🧪 שלח התראת טלפון עכשיו</button>
-              <button type="button" class="m-btn m-btn-primary-soft m-btn-full" id="mNgTestDelay">⏱️ שלח בעוד 5 שניות (צא למסך הבית)</button>
+              <button type="button" class="m-btn m-btn-primary m-btn-full" id="mNgEnable">🔔 ${perm === 'granted' ? 'חבר / רענן רישום Push במכשיר' : 'הפעל ואשר התראות Push בטלפון'}</button>
+              <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mNgCloudTest">☁️ בדיקת Push כשהאתר סגור (בעוד 7 שניות)</button>
+              <button type="button" class="m-btn m-btn-soft m-btn-full" id="mNgTestNow">🧪 בדיקה מקומית מיידית</button>
             </div>
 
             <label class="m-check-row" style="margin-top:4px">
@@ -1301,10 +1316,20 @@
             </label>
           </div>
 
+          ${isAdmin ? `
+            <div class="m-card m-card-tight m-stack-sm" id="mNgAdminSetupCard">
+              <strong>🔐 הגדרת שרת Push בענן (מנהל — חד-פעמי)</strong>
+              <p class="m-subtle" style="margin:0">בחר את קובץ המפתח <code>relashon-187-firebase-adminsdk-*.json</code> מתיקיית ההורדות כדי להפעיל שליחת Push כשהאתר סגור + תזכורות 15 דקות לפני דיונים.</p>
+              <label class="m-btn m-btn-amber m-btn-full">
+                📤 בחר קובץ Service Account JSON
+                <input type="file" id="mNgSaFile" accept="application/json,.json" hidden />
+              </label>
+            </div>` : ''}
+
           <div class="m-card m-card-tight m-stack-sm">
             <strong>📲 התקנה כאפליקציה על מסך הבית</strong>
-            ${isIos ? `<p class="m-subtle" style="margin:0">באייפון (iOS 16.4+): ב-Safari לחץ על כפתור השיתוף ⬆️ למטה ← בחר <strong>"הוסף למסך הבית"</strong> ← פתח <strong>רק</strong> מהאייקון החדש במסך הבית ולחץ למעלה "הפעל התראות".</p>`
-              : `<p class="m-subtle" style="margin:0">באנדרואיד (Chrome): לחץ על ⋮ למעלה ← <strong>"התקן אפליקציה" / "הוסף למסך הבית"</strong>, וודא שבהגדרות Chrome התראות לאתר מאופשרות.</p>`}
+            ${isIos ? `<p class="m-subtle" style="margin:0">באייפון (iOS 16.4+): ב-Safari לחץ על כפתור השיתוף ⬆️ ← בחר <strong>"הוסף למסך הבית"</strong> ← פתח <strong>רק</strong> מהאייקון החדש ולחץ למעלה "הפעל התראות".</p>`
+              : `<p class="m-subtle" style="margin:0">באנדרואיד (Chrome): לחץ על ⋮ למעלה ← <strong>"התקן אפליקציה" / "הוסף למסך הבית"</strong>.</p>`}
           </div>
 
           <div class="m-card m-card-tight m-stack-sm">
@@ -1314,12 +1339,23 @@
         </div>`,
       onMount(body) {
         const diag = body.querySelector('#mNgDiagMsg');
+        const fcmLbl = body.querySelector('#mNgFcmLbl');
+        const srvLbl = body.querySelector('#mNgSrvLbl');
         const showDiag = (txt, isErr) => {
           diag.textContent = txt;
           diag.style.color = isErr ? 'var(--red)' : 'var(--emerald)';
           diag.classList.remove('hidden');
         };
-        const ensurePerm = async () => {
+
+        // Check cloud FCM server status live
+        M.checkFcmServerStatus().then(st => {
+          if (srvLbl) {
+            srvLbl.textContent = st && st.configured ? '✓ פעיל' : '⚠️ לא הוגדר עדיין';
+            srvLbl.style.color = st && st.configured ? 'var(--emerald)' : 'var(--amber)';
+          }
+        });
+
+        const ensurePermAndFcm = async () => {
           if (!('Notification' in window)) {
             showDiag(isIos ? 'באייפון התראות פועלות רק לאחר הוספה למסך הבית (דרך Safari) ופתיחה מהאייקון.' : 'הדפדפן לא תומך בהתראות.', true);
             return false;
@@ -1332,32 +1368,78 @@
             }
           }
           if (Notification.permission === 'denied') {
-            showDiag('ההתראות חסומות בהגדרות הטלפון/דפדפן — היכנס להגדרות → התראות → רל״שון 187 / Chrome ואפשר.', true);
+            showDiag('ההתראות חסומות בהגדרות הטלפון/דפדפן — היכנס להגדרות → התראות → רל״שון 187 ואפשר.', true);
             return false;
           }
-          return true;
+          const regRes = await M.registerFcmToken(true);
+          if (regRes.ok) {
+            if (fcmLbl) fcmLbl.textContent = '✓ רשום';
+            return true;
+          }
+          showDiag('שגיאה ברישום טוקן Push: ' + regRes.error, true);
+          return false;
         };
 
-        const enBtn = body.querySelector('#mNgEnable');
-        if (enBtn) enBtn.addEventListener('click', async () => {
-          const ok = await ensurePerm();
-          if (ok) { M.toast('התראות הופעלו בהצלחה ✓'); M.openNotifGuideSheet(); }
+        body.querySelector('#mNgEnable').addEventListener('click', async () => {
+          showDiag('⏳ מחבר את המכשיר לשרת ההתראות...', false);
+          if (await ensurePermAndFcm()) {
+            showDiag('✅ המכשיר מחובר להתראות Push אמיתיות גם כשהאתר סגור!', false);
+          }
+        });
+
+        body.querySelector('#mNgCloudTest').addEventListener('click', async () => {
+          if (!(await ensurePermAndFcm())) return;
+          showDiag('☁️ שולח Push מהענן... סגור עכשיו את האתר או נעל את הטלפון (יגיע תוך 7 שניות)!', false);
+          const r = await M.sendCloudPush({
+            target: 'self',
+            delaySec: 7,
+            title: '🔔 Push מהענן — רל״שון 187',
+            body: 'ההתראות עובדות גם כשהאתר סגור לגמרי! 🫡🔥',
+            tag: 'cloud-test-' + Date.now()
+          });
+          if (r && r.status === 'success' && r.sent > 0) {
+            showDiag(`✅ נשלח בהצלחה ל-${r.sent} מכשיר/ים מהענן!`, false);
+          } else {
+            showDiag('✕ ' + ((r && r.error) || 'לא נמצאו מכשירים רשומים או שרת Push טרם הוגדר'), true);
+          }
         });
 
         body.querySelector('#mNgTestNow').addEventListener('click', async () => {
-          if (!(await ensurePerm())) return;
+          if (!(await ensurePermAndFcm())) return;
           if (navigator.vibrate) try { navigator.vibrate([120, 60, 120]); } catch (e) {}
           const r = await M.sendOsNotification('🔔 בדיקת התראה — רל״שון 187', 'התראת הטלפון עובדת תקין! 🫡', { tag: 'test-now-' + Date.now() });
-          if (r.ok) showDiag('✅ התראת טלפון נשלחה בהצלחה (' + r.via + ')!', false);
+          if (r.ok) showDiag('✅ התראה מקומית נשלחה (' + r.via + ')!', false);
           else showDiag('✕ שגיאה בשליחה: ' + r.error, true);
         });
 
-        body.querySelector('#mNgTestDelay').addEventListener('click', async () => {
-          if (!(await ensurePerm())) return;
-          const r = await M.sendOsNotification('🔔 בדיקת רקע — רל״שון 187', 'התראת מסך הנעילה עובדת! 🫡', { delayMs: 5000, tag: 'test-delay-' + Date.now() });
-          if (r.ok) showDiag('⏱️ תוזמנה ל-5 שניות! צא עכשיו למסך הבית או נעל את הטלפון.', false);
-          else showDiag('✕ שגיאה בתזמון: ' + r.error, true);
-        });
+        const saInp = body.querySelector('#mNgSaFile');
+        if (saInp) {
+          saInp.addEventListener('change', async () => {
+            const f = saInp.files && saInp.files[0];
+            if (!f) return;
+            try {
+              const parsed = JSON.parse(await f.text());
+              if (!parsed.client_email || !parsed.private_key) {
+                showDiag('✕ הקובץ אינו קובץ Service Account JSON תקין', true);
+                return;
+              }
+              showDiag('⏳ מעלה מפתח מאובטח לשרת Apps Script ומפעיל תזכורות אוטומטיות...', false);
+              const res = await M.postAppsScript('setup_fcm_config', {
+                clientEmail: parsed.client_email,
+                privateKey: parsed.private_key
+              });
+              if (res && res.configured) {
+                if (srvLbl) { srvLbl.textContent = '✓ פעיל'; srvLbl.style.color = 'var(--emerald)'; }
+                showDiag('✅ שרת ה-Push הופעל + תזכורות 5 דקות הופעלו בענן! אפשר לבדוק עכשיו למעלה.', false);
+                M.toast('🔥 שרת ה-Push פעיל!');
+              } else {
+                showDiag('✕ שגיאה בהגדרה: ' + ((res && res.error) || 'נסה שוב'), true);
+              }
+            } catch (err) {
+              showDiag('✕ שגיאה בקריאת הקובץ: ' + (err.message || ''), true);
+            }
+          });
+        }
 
         body.querySelector('#mNgOsOpenChk').addEventListener('change', e => {
           localStorage.setItem('relashon_notif_os_open', e.target.checked ? 'true' : 'false');

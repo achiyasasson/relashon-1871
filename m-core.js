@@ -7,7 +7,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.6.0';
+  const APP_VERSION = '18.0.0';
+  const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -378,6 +379,109 @@
     }
   };
 
+  M.getDeviceId = function () {
+    let id = '';
+    try { id = localStorage.getItem('relashon_device_id') || ''; } catch (e) {}
+    if (!/^[a-zA-Z0-9_-]{8,36}$/.test(id)) {
+      id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      try { localStorage.setItem('relashon_device_id', id); } catch (e) {}
+    }
+    return id;
+  };
+
+  M.registerFcmToken = async function (silent) {
+    if (!M.state.email || !M.state.role) return { ok: false, error: 'לא מחובר' };
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      return { ok: false, error: 'הרשאת התראות אינה מאושרת' };
+    }
+    if (!firebase.messaging) return { ok: false, error: 'Firebase Messaging SDK לא נטען' };
+    try {
+      const supported = firebase.messaging.isSupported ? await firebase.messaging.isSupported() : true;
+      if (!supported) return { ok: false, error: 'הדפדפן אינו תומך ב-Web Push (באייפון יש לפתוח מהאייקון במסך הבית)' };
+
+      let reg = M.swReg || await navigator.serviceWorker.getRegistration();
+      if (!reg) reg = await navigator.serviceWorker.register('./sw.js?v=' + APP_VERSION);
+      const readyReg = await navigator.serviceWorker.ready;
+      M.swReg = readyReg || reg;
+
+      const messaging = firebase.messaging();
+      const fcmToken = await messaging.getToken({
+        vapidKey: FCM_VAPID_KEY,
+        serviceWorkerRegistration: M.swReg
+      });
+      if (!fcmToken || fcmToken.length < 20) return { ok: false, error: 'לא התקבל טוקן Push מהמכשיר' };
+
+      const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      const platform = isIos ? (isStandalone ? 'ios-pwa' : 'ios-web') : isAndroid ? (isStandalone ? 'android-pwa' : 'android-web') : 'web';
+
+      const docId = `${M.state.email}__${M.getDeviceId()}`;
+      await db.collection('push_tokens').doc(docId).set({
+        token: fcmToken,
+        email: M.state.email,
+        role: M.state.role === 'admin' ? 'admin' : 'viewer',
+        platform,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      M.state.fcmToken = fcmToken;
+      try { localStorage.setItem('relashon_fcm_registered', '1'); } catch (e) {}
+
+      // Listen for foreground FCM messages once
+      if (!M._fcmOnMessageBound) {
+        M._fcmOnMessageBound = true;
+        messaging.onMessage(payload => {
+          const n = (payload && payload.notification) || (payload && payload.data) || {};
+          if (n.title) M.showLiveAlert(n.title, n.body || '');
+        });
+      }
+      if (!silent) M.toast('☁️ המכשיר נרשם להתראות Push ברקע ✓');
+      return { ok: true, token: fcmToken };
+    } catch (e) {
+      console.warn('registerFcmToken failed:', e);
+      return { ok: false, error: (e && e.message) || 'שגיאה ברישום טוקן Push' };
+    }
+  };
+
+  M.getPushBackendUrl = function () {
+    return M.state.role === 'admin'
+      ? (M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '')
+      : (M.state.viewerSyncUrl || M.state.cloudUrl || '');
+  };
+
+  M.sendCloudPush = async function (payload) {
+    try {
+      const url = M.getPushBackendUrl();
+      if (!url || !auth.currentUser) return { status: 'error', error: 'שרת Push לא מחובר' };
+      const idToken = await M.getIdToken();
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action: 'send_push', idToken }, payload || {}))
+      });
+      return await res.json();
+    } catch (e) {
+      return { status: 'error', error: (e && e.message) || 'שגיאת רשת' };
+    }
+  };
+
+  M.checkFcmServerStatus = async function () {
+    try {
+      const url = M.getPushBackendUrl();
+      if (!url || !auth.currentUser) return { configured: false };
+      const idToken = await M.getIdToken();
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'fcm_status', idToken })
+      });
+      return await res.json();
+    } catch (e) {
+      return { configured: false };
+    }
+  };
+
   M.triggerNotification = async function (title, body, onClick, opts) {
     const enabled = localStorage.getItem('relashon_notif_enabled') !== 'false';
     if (!enabled) return;
@@ -637,6 +741,13 @@
     };
     await db.collection('rsvp_change_requests').add(doc);
     M.toast('בקשת שינוי הסטטוס נשלחה לרל״ש ✓');
+    const stTxt = requestedStatus === 'accepted' ? 'מגיע' : requestedStatus === 'tentative' ? 'שולח נציג' : 'לא מגיע';
+    M.sendCloudPush({
+      target: 'admin',
+      title: '📋 בקשת שינוי אישור הגעה',
+      body: `${doc.requesterName} מבקש לעדכן ל"${stTxt}" ב-${doc.eventTitle}`,
+      tag: 'rsvp-req-' + Date.now()
+    });
   };
 
   M.resolveRsvpChangeRequest = async function (reqId, approve) {
@@ -1267,6 +1378,10 @@
 
     // Start background chat unread watcher (implemented in m-extra.js)
     if (typeof M.initChatWatcher === 'function') M.initChatWatcher();
+    // Auto-register FCM Background Web Push token if permission already granted
+    if ('Notification' in window && Notification.permission === 'granted') {
+      setTimeout(() => M.registerFcmToken(true), 1200);
+    }
   };
 
   M.runMeetingReminderCheck = function () {
