@@ -16,11 +16,30 @@
     const body = document.getElementById('mDrawerBody');
     if (!body) return;
     const isAdmin = M.state.role === 'admin';
+    const isSuper = M.state.isSuperAdmin === true;
     const chatUnread = M.state.chatUnreadCount || 0;
     const newIdeas = isAdmin ? M.state.siteIdeas.filter(i => i.status === 'new').length : 0;
-    const pendAcc = isAdmin ? M.state.accessRequests.filter(r => r.status === 'pending').length : 0;
+    const pendAcc = isSuper ? M.state.accessRequests.filter(r => r.status === 'pending' || (r.status === 'approved' && r.adminRequestStatus === 'pending' && !r.adminGranted)).length : 0;
 
     body.innerHTML = `
+      ${isSuper ? `
+        <div class="m-drawer-sec">מצב תצוגה (מנהל ראשי)</div>
+        <button type="button" class="m-drawer-item" data-dr="toggle-mode" style="background:${isAdmin ? 'var(--primary-soft)' : 'var(--emerald-soft)'}">
+          <span class="m-drawer-item-left"><span>${isAdmin ? '👁️' : '👑'}</span><strong>${isAdmin ? 'עבור למצב צפייה' : 'חזור למצב ניהול מלא'}</strong></span>
+          <span>‹</span>
+        </button>` : ''}
+      ${!isSuper && !isAdmin ? `
+        <div class="m-drawer-sec">הרשאות</div>
+        <button type="button" class="m-drawer-item" data-dr="req-admin">
+          <span class="m-drawer-item-left"><span>👑</span><span>בקש כניסה למצב ניהול</span></span>
+          ${M.state.myAdminRequestStatus === 'pending' ? '<span class="m-tag m-tag-amber">⏳ ממתין</span>' : '<span>‹</span>'}
+        </button>` : ''}
+      ${!isSuper && isAdmin ? `
+        <div class="m-drawer-sec">הרשאות</div>
+        <div class="m-card m-card-tight" style="margin-bottom:6px;background:var(--amber-soft);border-color:var(--amber);font-size:12.5px">
+          👑 <strong>מצב ניהול זמני פעיל</strong> — ניתן על ידי המנהל הראשי
+        </div>` : ''}
+
       <div class="m-drawer-sec">אישי ותקשורת</div>
       <button type="button" class="m-drawer-item" data-dr="personal"><span class="m-drawer-item-left"><span>👤</span><span>איזור אישי והעדפות</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="chat"><span class="m-drawer-item-left"><span>💬</span><span>צ׳אט חטיבתי</span></span>${chatUnread ? `<span class="m-tag m-tag-red">${chatUnread}</span>` : '<span>‹</span>'}</button>
@@ -39,7 +58,7 @@
       ${isAdmin ? `
         <div class="m-drawer-sec">ניהול לשכה (רל״ש)</div>
         <button type="button" class="m-drawer-item" data-dr="templates"><span class="m-drawer-item-left"><span>📝</span><span>תבניות WhatsApp (7)</span></span><span>‹</span></button>
-        <button type="button" class="m-drawer-item" data-dr="access"><span class="m-drawer-item-left"><span>🔐</span><span>ניהול גישות צופים</span></span>${pendAcc ? `<span class="m-tag m-tag-red">${pendAcc}</span>` : '<span>‹</span>'}</button>
+        ${isSuper ? `<button type="button" class="m-drawer-item" data-dr="access"><span class="m-drawer-item-left"><span>🔐</span><span>ניהול גישות ומנהלים</span></span>${pendAcc ? `<span class="m-tag m-tag-red">${pendAcc}</span>` : '<span>‹</span>'}</button>` : ''}
         <button type="button" class="m-drawer-item" data-dr="ops"><span class="m-drawer-item-left"><span>🛡️</span><span>${M.state.operationalMode ? 'כבה מצב חמ״ל' : 'הפעל מצב חמ״ל'}</span></span><span>${M.state.operationalMode ? 'פעיל' : 'כבוי'}</span></button>
         <button type="button" class="m-drawer-item" data-dr="cloud"><span class="m-drawer-item-left"><span>☁️</span><span>סנכרון ענן (Apps Script)</span></span><span>‹</span></button>
         <button type="button" class="m-drawer-item" data-dr="backup"><span class="m-drawer-item-left"><span>💾</span><span>גיבוי ושחזור נתונים</span></span><span>‹</span></button>
@@ -50,7 +69,9 @@
       btn.addEventListener('click', () => {
         const act = btn.dataset.dr;
         M.closeDrawer();
-        if (act === 'personal') M.openPersonalAreaSheet();
+        if (act === 'toggle-mode') M.toggleSuperAdminMode();
+        else if (act === 'req-admin') M.openRequestAdminSheet();
+        else if (act === 'personal') M.openPersonalAreaSheet();
         else if (act === 'chat') M.openChatOverlay();
         else if (act === 'ideas') M.openIdeasSheet();
         else if (act === 'search') M.openQuickSearch();
@@ -1286,17 +1307,80 @@
     render();
   };
 
-  // ==================== 7. ACCESS CONTROL SHEET (ADMIN) ====================
+  // ==================== 7. ACCESS CONTROL & DELEGATED ADMIN (SUPER-ADMIN ONLY) ====================
+  M.openRequestAdminSheet = function () {
+    if (M.state.isSuperAdmin || M.state.role === 'admin') return;
+    M.openSheet({
+      title: '👑 בקשה לכניסה למצב ניהול',
+      sub: 'הבקשה תישלח בהתראה למנהל הראשי לאישור',
+      html: `
+        <div class="m-form-stack">
+          ${M.state.myAdminRequestStatus === 'pending' ? `<div class="m-card m-card-tight" style="background:var(--amber-soft);border-color:var(--amber);font-size:13px">⏳ בקשתך כבר ממתינה לאישור המנהל הראשי. תוכל לשלוח שוב עם הערה מעודכנת במידת הצורך.</div>` : ''}
+          <div class="m-field">
+            <label>סיבה / הערה למנהל הראשי (אופציונלי)</label>
+            <textarea id="mReqAdmReason" rows="3" maxlength="300" placeholder="לדוגמה: מחליף רל״ש לעדכון לו״ז ואישורי הגעה להיום..."></textarea>
+          </div>
+        </div>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg m-btn-full" id="mReqAdmSend">👑 שלח בקשה למצב ניהול</button>`,
+      onMount(body, foot) {
+        foot.querySelector('#mReqAdmSend').addEventListener('click', async () => {
+          const btn = foot.querySelector('#mReqAdmSend');
+          btn.disabled = true;
+          try {
+            await M.requestAdminMode(body.querySelector('#mReqAdmReason').value);
+            M.closeSheet();
+          } catch (e) {
+            btn.disabled = false;
+            M.toast('שגיאה בשליחת הבקשה — נסה שוב');
+          }
+        });
+      }
+    });
+  };
+
   M.openAccessControlSheet = function () {
-    if (M.state.role !== 'admin') return;
+    if (!M.state.isSuperAdmin) return;
     const render = () => {
+      const adminReqs = M.state.accessRequests.filter(r => r.status === 'approved' && r.adminRequestStatus === 'pending' && !r.adminGranted);
+      const activeDelegated = M.state.accessRequests.filter(r => r.status === 'approved' && r.adminGranted === true);
       const pend = M.state.accessRequests.filter(r => r.status === 'pending');
       const appr = M.state.accessRequests.filter(r => r.status === 'approved');
       M.openSheet({
-        title: '🔐 ניהול גישות צופים',
+        title: '🔐 ניהול גישות ומנהלים',
         html: `
           <div class="m-stack">
             <button type="button" class="m-btn m-btn-primary-soft m-btn-full" id="mAccSyncMirror">🔄 עדכן נתונים לצופים עכשיו</button>
+
+            ${adminReqs.length ? `
+              <div class="m-stack-sm">
+                <strong>👑 בקשות למצב ניהול (${adminReqs.length})</strong>
+                ${adminReqs.map(r => `
+                  <div class="m-card m-card-tight m-stack-sm" style="border-color:var(--amber);background:var(--amber-soft)">
+                    <div>
+                      <strong>${M.esc(r.displayName || r.email)}</strong>
+                      <div class="m-subtle m-dir-ltr" style="text-align:right">${M.esc(r.email)}</div>
+                      ${r.adminRequestReason ? `<div style="margin-top:4px;font-size:12.5px">💬 ${M.esc(r.adminRequestReason)}</div>` : ''}
+                    </div>
+                    <div class="m-row">
+                      <button type="button" class="m-btn m-btn-emerald m-btn-sm" style="flex:1" data-adm-grant="1" data-adm-id="${M.esc(r.id)}">👑 אשר מצב ניהול</button>
+                      <button type="button" class="m-btn m-btn-danger-soft m-btn-sm" data-adm-grant="0" data-adm-id="${M.esc(r.id)}">✕ דחה</button>
+                    </div>
+                  </div>`).join('')}
+              </div>` : ''}
+
+            ${activeDelegated.length ? `
+              <div class="m-stack-sm">
+                <strong>👑 מנהלים זמניים פעילים כרגע (${activeDelegated.length})</strong>
+                ${activeDelegated.map(r => `
+                  <div class="m-card m-card-tight m-row-between" style="border-color:var(--primary)">
+                    <div style="min-width:0">
+                      <strong>👑 ${M.esc(r.displayName || r.email)}</strong>
+                      <div class="m-subtle m-truncate">${M.esc(r.email)}</div>
+                    </div>
+                    <button type="button" class="m-btn m-btn-danger m-btn-xs" data-adm-grant="0" data-adm-id="${M.esc(r.id)}">⬇️ הוצא מניהול</button>
+                  </div>`).join('')}
+              </div>` : ''}
+
             <form id="mAccPreForm" class="m-card m-card-tight m-form-stack">
               <strong>➕ אשר מייל צופה מראש</strong>
               <input id="mAccEmail" type="email" dir="ltr" placeholder="officer@gmail.com" required class="m-input" />
@@ -1304,7 +1388,7 @@
               <button type="submit" class="m-btn m-btn-emerald m-btn-full">אשר גישה</button>
             </form>
 
-            ${pend.length ? `<div class="m-stack-sm"><strong>⏳ ממתינים לאישור (${pend.length})</strong>${pend.map(r => `
+            ${pend.length ? `<div class="m-stack-sm"><strong>⏳ ממתינים לאישור גישה (${pend.length})</strong>${pend.map(r => `
               <div class="m-card m-card-tight m-stack-sm">
                 <div><strong>${M.esc(r.displayName || r.email)}</strong><div class="m-subtle m-dir-ltr" style="text-align:right">${M.esc(r.email)}</div></div>
                 <div class="m-row">
@@ -1317,8 +1401,16 @@
               <strong>✅ צופים מאושרים (${appr.length})</strong>
               ${appr.map(r => `
                 <div class="m-card m-card-tight m-row-between">
-                  <div style="min-width:0"><strong>${M.esc(r.displayName || r.email)}</strong><div class="m-subtle m-truncate">${M.esc(r.email)}</div></div>
-                  <button type="button" class="m-btn m-btn-danger-soft m-btn-xs" data-acc-del="${M.esc(r.id)}">הסר</button>
+                  <div style="min-width:0">
+                    <strong>${r.adminGranted ? '👑 ' : ''}${M.esc(r.displayName || r.email)}</strong>
+                    <div class="m-subtle m-truncate">${M.esc(r.email)}</div>
+                  </div>
+                  <div class="m-row" style="gap:6px;flex-shrink:0">
+                    ${r.adminGranted
+                      ? `<button type="button" class="m-btn m-btn-amber-soft m-btn-xs" data-adm-grant="0" data-adm-id="${M.esc(r.id)}">⬇️ הוצא</button>`
+                      : `<button type="button" class="m-btn m-btn-primary-soft m-btn-xs" data-adm-grant="1" data-adm-id="${M.esc(r.id)}">👑 תן ניהול</button>`}
+                    <button type="button" class="m-btn m-btn-danger-soft m-btn-xs" data-acc-del="${M.esc(r.id)}">הסר</button>
+                  </div>
                 </div>`).join('')}
             </div>
           </div>`,
@@ -1327,6 +1419,10 @@
             await db.collection('public_view').doc('state_187').set(M.buildPublicViewerMirror(), { merge: true });
             M.toast('נתוני הצופים עודכנו ✓');
           });
+          body.querySelectorAll('[data-adm-grant]').forEach(b => b.addEventListener('click', async () => {
+            await M.setDelegatedAdmin(b.dataset.admId, b.dataset.admGrant === '1');
+            render();
+          }));
           body.querySelector('#mAccPreForm').addEventListener('submit', async e => {
             e.preventDefault();
             const em = M.normEmail(body.querySelector('#mAccEmail').value);
@@ -1398,7 +1494,7 @@
             </label>
           </div>
 
-          ${isAdmin ? `
+          ${M.state.isSuperAdmin ? `
             <div class="m-card m-card-tight m-stack-sm" id="mNgAdminSetupCard">
               <strong>🔐 הגדרת שרת Push בענן (מנהל — חד-פעמי)</strong>
               <p class="m-subtle" style="margin:0">בחר את קובץ המפתח <code>relashon-187-firebase-adminsdk-*.json</code> מתיקיית ההורדות כדי להפעיל שליחת Push כשהאתר סגור + תזכורות 15 דקות לפני דיונים.</p>

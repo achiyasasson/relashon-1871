@@ -1596,12 +1596,350 @@
     });
   }
 
+  /* ==========================================================================
+   * 8. SUPER-ADMIN MODE TOGGLE & DELEGATED ADMIN REQUESTS / INSTANT REVOCATION
+   * ========================================================================== */
+  var _SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
+  var _ownAccessUnsub = null;
+  var _superAccessUnsub = null;
+  var _superAccessList = [];
+  var _myAdminReqStatus = '';
+
+  function _isSuperAdmin() {
+    var u = _user();
+    return !!(u && u.email && u.email.toLowerCase().trim() === _SUPER_ADMIN_EMAIL);
+  }
+
+  function _syncDesktopRoleControls() {
+    var badge = document.getElementById('viewerModeHeaderBadge');
+    var accessBtn = document.getElementById('adminAccessBtn');
+    var parent = (accessBtn && accessBtn.parentElement) || (badge && badge.parentElement);
+    if (!parent) return;
+
+    var isSuper = _isSuperAdmin();
+    var role = window.currentUserRole;
+
+    // Only Super-Admin can see the Access Control button
+    if (accessBtn) accessBtn.classList.toggle('hidden', !(isSuper && role === 'admin'));
+
+    // 1. Super-Admin Mode Toggle Button (Admin <-> Viewer)
+    var togBtn = document.getElementById('v16SuperModeToggleBtn');
+    if (isSuper) {
+      if (!togBtn) {
+        togBtn = document.createElement('button');
+        togBtn.id = 'v16SuperModeToggleBtn';
+        togBtn.type = 'button';
+        togBtn.onclick = function () { window.toggleDesktopSuperAdminMode(); };
+        parent.insertBefore(togBtn, badge || accessBtn);
+      }
+      if (role === 'admin') {
+        togBtn.className = 'btn-press px-2.5 py-1.5 rounded-xl bg-sky-100 dark:bg-sky-950/70 hover:bg-sky-600 hover:text-white text-sky-800 dark:text-sky-200 border border-sky-300/70 dark:border-sky-800 text-xs font-black flex items-center gap-1 cursor-pointer transition shrink-0';
+        togBtn.title = 'עבור למצב צפייה (תצוגת צופה)';
+        togBtn.innerHTML = '<span>👁️</span><span class="hidden sm:inline">מצב צפייה</span>';
+      } else {
+        togBtn.className = 'btn-press px-3 py-1.5 rounded-xl bg-gradient-to-l from-amber-500 to-indigo-600 hover:opacity-95 text-white text-xs font-black flex items-center gap-1 shadow-md cursor-pointer transition shrink-0';
+        togBtn.title = 'חזור למצב ניהול מלא';
+        togBtn.innerHTML = '<span>👑</span><span>חזור לניהול</span>';
+      }
+      togBtn.style.setProperty('display', 'inline-flex', 'important');
+    } else if (togBtn) {
+      togBtn.remove();
+    }
+
+    // 2. Approved Viewer: "בקש מצב ניהול" button
+    var reqBtn = document.getElementById('v16RequestAdminBtn');
+    if (!isSuper && role === 'viewer') {
+      if (!reqBtn) {
+        reqBtn = document.createElement('button');
+        reqBtn.id = 'v16RequestAdminBtn';
+        reqBtn.type = 'button';
+        reqBtn.onclick = function () { window.openDesktopRequestAdminModal(); };
+        parent.insertBefore(reqBtn, badge || parent.firstChild);
+      }
+      var isPend = _myAdminReqStatus === 'pending';
+      reqBtn.className = isPend
+        ? 'btn-press px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0'
+        : 'btn-press px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1 shadow-sm cursor-pointer transition shrink-0';
+      reqBtn.innerHTML = isPend ? '<span>⏳</span><span class="hidden sm:inline">ממתין לניהול</span>' : '<span>👑</span><span class="hidden sm:inline">בקש מצב ניהול</span>';
+      reqBtn.style.setProperty('display', 'inline-flex', 'important');
+    } else if (reqBtn) {
+      reqBtn.remove();
+    }
+
+    // 3. Delegated Admin active badge
+    var delBadge = document.getElementById('v16DelegatedAdminBadge');
+    if (!isSuper && role === 'admin') {
+      if (!delBadge) {
+        delBadge = document.createElement('span');
+        delBadge.id = 'v16DelegatedAdminBadge';
+        delBadge.className = 'px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-400/70 text-xs font-black inline-flex items-center gap-1 shrink-0';
+        delBadge.innerHTML = '<span>👑</span><span>מצב ניהול זמני</span>';
+        parent.insertBefore(delBadge, badge || parent.firstChild);
+      }
+    } else if (delBadge) {
+      delBadge.remove();
+    }
+  }
+
+  function _applyDesktopRoleSwitch(nextRole, silentToast) {
+    window.currentUserRole = nextRole;
+    document.body.classList.toggle('viewer-mode', nextRole !== 'admin');
+    try { localStorage.setItem('relashon_verified_role', nextRole); } catch (e) {}
+
+    if (nextRole === 'admin') {
+      if (typeof startFirestoreRealtimeListener === 'function') startFirestoreRealtimeListener();
+      _startAdminRsvpRequestsListener();
+      if (_isSuperAdmin() && typeof startAdminAccessRequestsListener === 'function') startAdminAccessRequestsListener();
+    } else {
+      if (_rsvpReqUnsub) { try { _rsvpReqUnsub(); } catch (e) {} _rsvpReqUnsub = null; }
+      if (typeof accessRequestsUnsubscribe === 'function') { try { accessRequestsUnsubscribe(); } catch (e) {} }
+      if (!_isSuperAdmin()) {
+        try { localStorage.removeItem('relashon_tasks'); } catch (e) {}
+      }
+      if ((window.currentActiveTab === 'tasks' || window.currentActiveTab === 'templates') && typeof switchTab === 'function') {
+        switchTab('overview');
+      }
+      if (typeof startViewerRealtimeListener === 'function') startViewerRealtimeListener();
+    }
+
+    // Keep user_profiles role aligned with active permission so Firestore profile updates never hit stale role
+    try {
+      var db = _db(), u = _user();
+      if (db && u && u.email) {
+        db.collection('user_profiles').doc(u.email.toLowerCase().trim()).set({
+          role: nextRole === 'admin' ? 'admin' : 'viewer',
+          lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true }).catch(function () {});
+      }
+    } catch (e) {}
+
+    _injectHeaderControls();
+    _syncDesktopRoleControls();
+    setTimeout(_injectViewerRsvpTrigger, 120);
+    if (silentToast) _toast(silentToast, 'info');
+  }
+
+  window.toggleDesktopSuperAdminMode = function () {
+    if (!_isSuperAdmin()) return;
+    var nextRole = window.currentUserRole === 'admin' ? 'viewer' : 'admin';
+    _applyDesktopRoleSwitch(nextRole, nextRole === 'viewer' ? '👁️ עברת למצב צפייה (תצוגת צופה)' : '👑 חזרת למצב ניהול מלא');
+  };
+
+  window.openDesktopRequestAdminModal = function () {
+    if (_isSuperAdmin() || window.currentUserRole === 'admin') return;
+    var host = _ensureModalHost();
+    var modal = document.getElementById('v16ReqAdminModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'v16ReqAdminModal';
+      modal.className = 'hidden fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.add('hidden'); });
+      host.appendChild(modal);
+    }
+    modal.innerHTML =
+      '<div class="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-amber-300/70 dark:border-amber-700/60 shadow-2xl overflow-hidden text-right">' +
+        '<div class="px-5 py-4 bg-gradient-to-l from-amber-500 to-indigo-600 text-white flex items-center justify-between">' +
+          '<div><h3 class="font-display font-black text-base">👑 בקשה לכניסה למצב ניהול</h3><p class="text-xs text-amber-100">הבקשה תישלח בהתראה למנהל הראשי לאישור</p></div>' +
+          '<button type="button" id="v16ReqAdmX" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 font-black cursor-pointer">✕</button>' +
+        '</div>' +
+        '<div class="p-5 space-y-4">' +
+          (_myAdminReqStatus === 'pending' ? '<div class="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/60 text-xs font-bold text-amber-800 dark:text-amber-200">⏳ בקשתך כבר ממתינה לאישור המנהל הראשי.</div>' : '') +
+          '<div><label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">סיבה / הערה למנהל הראשי (אופציונלי):</label>' +
+          '<textarea id="v16ReqAdmReason" rows="3" maxlength="300" placeholder="לדוגמה: מחליף רל״ש לעדכון לו״ז ואישורי הגעה..." class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"></textarea></div>' +
+          '<div class="flex items-center justify-end gap-2">' +
+            '<button type="button" id="v16ReqAdmCancel" class="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer">ביטול</button>' +
+            '<button type="button" id="v16ReqAdmSubmit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm cursor-pointer">👑 שלח בקשה למנהל הראשי</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    modal.classList.remove('hidden');
+    document.getElementById('v16ReqAdmX').onclick = function () { modal.classList.add('hidden'); };
+    document.getElementById('v16ReqAdmCancel').onclick = function () { modal.classList.add('hidden'); };
+    document.getElementById('v16ReqAdmSubmit').onclick = function () {
+      var db = _db(), u = _user();
+      if (!db || !u || !u.email) return;
+      var em = u.email.toLowerCase().trim();
+      var reason = ((document.getElementById('v16ReqAdmReason') || {}).value || '').trim().slice(0, 300);
+      var btn = document.getElementById('v16ReqAdmSubmit');
+      if (btn) btn.disabled = true;
+      db.collection('access_requests').doc(em).update({
+        adminRequestStatus: 'pending',
+        adminRequestReason: reason,
+        adminRequestedAt: new Date().toISOString()
+      }).then(function () {
+        _myAdminReqStatus = 'pending';
+        modal.classList.add('hidden');
+        _syncDesktopRoleControls();
+        _toast('👑 בקשתך למצב ניהול נשלחה למנהל הראשי!', 'success');
+        if (typeof window.relashonSendCloudPush === 'function') {
+          window.relashonSendCloudPush({
+            target: 'admin',
+            title: '👑 בקשה לכניסה למצב ניהול',
+            body: (u.displayName || em) + (reason ? ': ' + reason.slice(0, 140) : ' מבקש הרשאת מצב ניהול'),
+            tag: 'admin-req-' + Date.now()
+          });
+        }
+      }).catch(function () {
+        if (btn) btn.disabled = false;
+        _toast('שגיאה בשליחת הבקשה — נסה שוב', 'error');
+      });
+    };
+  };
+
+  window.setDesktopDelegatedAdmin = function (targetEmail, grant) {
+    if (!_isSuperAdmin() || !targetEmail) return;
+    var db = _db();
+    var em = String(targetEmail).toLowerCase().trim();
+    db.collection('access_requests').doc(em).update({
+      adminGranted: !!grant,
+      adminRequestStatus: grant ? 'approved' : 'revoked',
+      adminUpdatedAt: new Date().toISOString()
+    }).then(function () {
+      _toast(grant ? '👑 אושר מצב ניהול למשתמש!' : '⬇️ המשתמש הוצא ממצב ניהול!', 'success');
+      if (typeof window.relashonSendCloudPush === 'function') {
+        window.relashonSendCloudPush({
+          target: 'emails',
+          emails: [em],
+          title: grant ? '👑 אושר לך מצב ניהול!' : '👁️ הוחזרת למצב צפייה',
+          body: grant ? 'המנהל הראשי פתח לך גישה למצב ניהול ברל״שון 187.' : 'הרשאת מצב הניהול הסתיימה — המערכת חזרה למצב צפייה בלבד.',
+          tag: 'admin-grant-' + Date.now()
+        });
+      }
+    }).catch(function () { _toast('שגיאה בעדכון ההרשאה', 'error'); });
+  };
+
+  function _renderSuperAdminDelegatedPanel() {
+    var modal = document.getElementById('accessControlModal');
+    if (!modal || !_isSuperAdmin()) return;
+    var inner = modal.querySelector('div.bg-white, div.dark\\:bg-slate-900') || modal.firstElementChild;
+    if (!inner) return;
+    var panel = document.getElementById('v16DelegatedAdminPanel');
+    var adminReqs = _superAccessList.filter(function (r) { return r.status === 'approved' && r.adminRequestStatus === 'pending' && !r.adminGranted; });
+    var activeAdmins = _superAccessList.filter(function (r) { return r.status === 'approved' && r.adminGranted === true; });
+    var approvedViewers = _superAccessList.filter(function (r) { return r.status === 'approved' && !r.adminGranted; });
+
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'v16DelegatedAdminPanel';
+      panel.className = 'p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/60 space-y-2.5 overflow-y-auto max-h-56';
+      var secondChild = inner.children[1];
+      if (secondChild) inner.insertBefore(panel, secondChild);
+      else inner.appendChild(panel);
+    }
+
+    var html = '<div class="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center justify-between">' +
+      '<span>👑 ניהול מצב ניהול זמני (מנהל ראשי בלבד)</span>' +
+      '<span class="text-[10px] font-bold">' + activeAdmins.length + ' פעילים • ' + adminReqs.length + ' בקשות</span></div>';
+
+    if (adminReqs.length) {
+      html += '<div class="space-y-1.5">' + adminReqs.map(function (r) {
+        return '<div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-400/70 flex items-center justify-between gap-2">' +
+          '<div class="min-w-0"><div class="text-xs font-black text-slate-900 dark:text-white truncate">🔔 ' + _esc(r.displayName || r.email) + '</div>' +
+          '<div class="text-[11px] font-mono text-slate-500 truncate" dir="ltr">' + _esc(r.email) + '</div>' +
+          (r.adminRequestReason ? '<div class="text-[11px] text-amber-800 dark:text-amber-300">💬 ' + _esc(r.adminRequestReason) + '</div>' : '') + '</div>' +
+          '<div class="flex items-center gap-1 shrink-0">' +
+            '<button type="button" onclick="setDesktopDelegatedAdmin(\'' + escAttrJs(r.email || r.id) + '\', true)" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer">👑 אשר ניהול</button>' +
+            '<button type="button" onclick="setDesktopDelegatedAdmin(\'' + escAttrJs(r.email || r.id) + '\', false)" class="px-2 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer">✕</button>' +
+          '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    if (activeAdmins.length) {
+      html += '<div class="space-y-1.5"><div class="text-[11px] font-black text-indigo-800 dark:text-indigo-300">מנהלים זמניים פעילים כרגע:</div>' +
+        activeAdmins.map(function (r) {
+          return '<div class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300/70 flex items-center justify-between gap-2">' +
+            '<div class="min-w-0 text-xs font-bold text-slate-900 dark:text-white truncate">👑 ' + _esc(r.displayName || r.email) + ' <span class="text-[10px] font-mono text-slate-500" dir="ltr">(' + _esc(r.email) + ')</span></div>' +
+            '<button type="button" onclick="setDesktopDelegatedAdmin(\'' + escAttrJs(r.email || r.id) + '\', false)" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black cursor-pointer shrink-0">⬇️ הוצא מניהול</button>' +
+          '</div>';
+        }).join('') + '</div>';
+    }
+
+    if (approvedViewers.length) {
+      html += '<div class="flex items-center gap-1.5 flex-wrap pt-1"><span class="text-[10px] font-bold text-slate-600 dark:text-slate-400">העלאה מהירה למצב ניהול:</span>' +
+        approvedViewers.slice(0, 12).map(function (r) {
+          return '<button type="button" onclick="setDesktopDelegatedAdmin(\'' + escAttrJs(r.email || r.id) + '\', true)" class="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-indigo-500 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer">👑 ' + _esc(r.displayName || r.email.split('@')[0]) + '</button>';
+        }).join('') + '</div>';
+    }
+
+    panel.innerHTML = html;
+  }
+
+  function _startDesktopAccessListeners() {
+    var db = _db(), u = _user();
+    if (!db || !u || !u.email) return;
+    var myEm = u.email.toLowerCase().trim();
+
+    if (_isSuperAdmin()) {
+      if (!_superAccessUnsub) {
+        var firstSup = true;
+        _superAccessUnsub = db.collection('access_requests').onSnapshot(function (snap) {
+          var arr = [];
+          snap.forEach(function (d) { arr.push(Object.assign({ id: d.id }, d.data())); });
+          var prevReqCnt = _superAccessList.filter(function (x) { return x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted; }).length;
+          _superAccessList = arr;
+          var nowReqCnt = arr.filter(function (x) { return x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted; }).length;
+          if (!firstSup && nowReqCnt > prevReqCnt) {
+            var newest = arr.find(function (x) { return x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted; });
+            if (typeof window.showLiveAlertBanner === 'function') {
+              window.showLiveAlertBanner('👑', 'בקשה למצב ניהול', (newest ? (newest.displayName || newest.email) : 'משתמש') + ' מבקש כניסה למצב ניהול', 'טפל ←', function () {
+                if (typeof openAccessControlModal === 'function') openAccessControlModal();
+              });
+            }
+          }
+          firstSup = false;
+          _renderSuperAdminDelegatedPanel();
+        }, function () {});
+      }
+      // Hook openAccessControlModal once so the delegated panel always renders when modal opens
+      if (typeof window.openAccessControlModal === 'function' && !window.__v16HookedAccessModal) {
+        window.__v16HookedAccessModal = true;
+        var origAcc = window.openAccessControlModal;
+        window.openAccessControlModal = function () {
+          var r = origAcc.apply(this, arguments);
+          setTimeout(_renderSuperAdminDelegatedPanel, 40);
+          return r;
+        };
+      }
+    } else if (!_ownAccessUnsub) {
+      _ownAccessUnsub = db.collection('access_requests').doc(myEm).onSnapshot(function (snap) {
+        if (!snap.exists) return;
+        var d = snap.data() || {};
+        _myAdminReqStatus = d.adminRequestStatus || '';
+        if (d.status !== 'approved') {
+          if (typeof lockSystemNow === 'function') lockSystemNow(true);
+          return;
+        }
+        var granted = d.adminGranted === true;
+        if (granted && window.currentUserRole !== 'admin') {
+          _applyDesktopRoleSwitch('admin', '👑 הרל״ש אישר לך מצב ניהול!');
+        } else if (!granted && window.currentUserRole === 'admin') {
+          _applyDesktopRoleSwitch('viewer', '👁️ הוחזרת למצב צפייה בלבד');
+        } else {
+          _syncDesktopRoleControls();
+        }
+      }, function () {});
+    }
+  }
+
+  var _origCleanupV16 = window.relashonCleanupV16Listeners;
+  window.relashonCleanupV16Listeners = function (removeToken) {
+    if (_ownAccessUnsub) { try { _ownAccessUnsub(); } catch (e) {} _ownAccessUnsub = null; }
+    if (_superAccessUnsub) { try { _superAccessUnsub(); } catch (e) {} _superAccessUnsub = null; }
+    _superAccessList = [];
+    _myAdminReqStatus = '';
+    if (typeof _origCleanupV16 === 'function') _origCleanupV16(removeToken);
+  };
+
   // Bootstrap once DOM & Auth settle
   function _bootstrapV16() {
     _updateOfflineBanner();
     _injectHeaderControls();
     if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
     if (window.currentUserRole) {
+      _syncDesktopRoleControls();
+      _startDesktopAccessListeners();
       window.relashonRegisterDesktopFcm();
       _applyDeepLinkParams();
     }
@@ -1617,6 +1955,8 @@
   var _roleCheck = setInterval(function () {
     if (window.currentUserRole) {
       _injectHeaderControls();
+      _syncDesktopRoleControls();
+      _startDesktopAccessListeners();
       if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
       window.relashonRegisterDesktopFcm();
       _applyDeepLinkParams();

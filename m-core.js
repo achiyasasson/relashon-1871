@@ -7,7 +7,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.5.0';
+  const APP_VERSION = '18.6.0';
+  const SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -42,6 +43,9 @@
       email: '',
       displayName: '',
       role: null, // 'admin' | 'viewer'
+      isSuperAdmin: false,
+      isDelegatedAdmin: false,
+      myAdminRequestStatus: '',
       myProfile: {},
       profiles: {},
       cloudUrl: '',
@@ -1487,21 +1491,28 @@
       if (M.state.activeTab === 'rsvp') M.renderCurrentView();
     }, () => {}));
 
-    // 4. Admin-only listeners: Access Requests & Site Ideas
+    // 4. Admin-only listeners: Access Requests (Super-Admin ONLY) & Site Ideas (Admin)
     if (isAdmin) {
-      let firstAcc = true;
-      M.unsubs.push(db.collection('access_requests').onSnapshot(snap => {
-        const list = [];
-        snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
-        const prevPending = M.state.accessRequests.filter(x => x.status === 'pending').length;
-        M.state.accessRequests = list;
-        const nowPending = list.filter(x => x.status === 'pending').length;
-        if (!firstAcc && nowPending > prevPending) {
-          M.triggerNotification('🔐 בקשת גישה חדשה', 'מפקד חדש מבקש אישור כניסה למערכת', () => M.openAccessControlSheet && M.openAccessControlSheet());
-        }
-        firstAcc = false;
-        M.updateBadges();
-      }, () => {}));
+      if (M.state.isSuperAdmin) {
+        let firstAcc = true;
+        M.unsubs.push(db.collection('access_requests').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
+          const prevPending = M.state.accessRequests.filter(x => x.status === 'pending').length;
+          const prevAdminReqs = M.state.accessRequests.filter(x => x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted).length;
+          M.state.accessRequests = list;
+          const nowPending = list.filter(x => x.status === 'pending').length;
+          const nowAdminReqs = list.filter(x => x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted).length;
+          if (!firstAcc && nowAdminReqs > prevAdminReqs) {
+            const topAdm = list.find(x => x.status === 'approved' && x.adminRequestStatus === 'pending' && !x.adminGranted);
+            M.triggerNotification('👑 בקשה למצב ניהול', `${topAdm ? (topAdm.displayName || topAdm.email) : 'משתמש'} מבקש כניסה למצב ניהול`, () => M.openAccessControlSheet && M.openAccessControlSheet());
+          } else if (!firstAcc && nowPending > prevPending) {
+            M.triggerNotification('🔐 בקשת גישה חדשה', 'מפקד חדש מבקש אישור כניסה למערכת', () => M.openAccessControlSheet && M.openAccessControlSheet());
+          }
+          firstAcc = false;
+          M.updateBadges();
+        }, () => {}));
+      }
 
       let firstIdeas = true;
       M.unsubs.push(db.collection('site_ideas').onSnapshot(snap => {
@@ -1704,8 +1715,91 @@
     return false;
   };
 
-  function enterAppWithRole(role, user) {
+  let _ownAccessUnsub = null;
+  function stopOwnAccessListener() {
+    if (_ownAccessUnsub) { try { _ownAccessUnsub(); } catch (e) {} _ownAccessUnsub = null; }
+  }
+
+  function startOwnAccessListener(email) {
+    stopOwnAccessListener();
+    if (!email || email === SUPER_ADMIN_EMAIL) return;
+    _ownAccessUnsub = db.collection('access_requests').doc(email).onSnapshot(snap => {
+      if (!snap.exists) return;
+      const d = snap.data() || {};
+      M.state.myAdminRequestStatus = d.adminRequestStatus || '';
+      if (d.status !== 'approved') {
+        M.clearListeners();
+        showPendingScreen(email, d.status || 'pending');
+        return;
+      }
+      const granted = d.adminGranted === true;
+      if (granted && M.state.role !== 'admin') {
+        M.toast('👑 הרל״ש אישר לך מצב ניהול!');
+        enterAppWithRole('admin', M.state.user, true);
+      } else if (!granted && M.state.role === 'admin') {
+        M.state.tasks = [];
+        M.state.siteIdeas = [];
+        M.state.accessRequests = [];
+        M.toast('👁️ הוחזרת למצב צפייה בלבד');
+        enterAppWithRole('viewer', M.state.user, true);
+      }
+    }, () => {});
+  }
+
+  M.toggleSuperAdminMode = function () {
+    if (!M.state.isSuperAdmin || !M.state.user) return;
+    const nextRole = M.state.role === 'admin' ? 'viewer' : 'admin';
+    M.closeDrawer();
+    M.closeSheet();
+    if (nextRole === 'viewer') {
+      M.state.tasks = [];
+      M.toast('👁️ עברת למצב צפייה (תצוגת צופה)');
+    } else {
+      M.toast('👑 חזרת למצב ניהול מלא');
+    }
+    enterAppWithRole(nextRole, M.state.user, true);
+  };
+
+  M.requestAdminMode = async function (reason) {
+    if (M.state.isSuperAdmin || M.state.role === 'admin' || !M.state.email) return;
+    const cleanReason = String(reason || '').trim().slice(0, 300);
+    await db.collection('access_requests').doc(M.state.email).update({
+      adminRequestStatus: 'pending',
+      adminRequestReason: cleanReason,
+      adminRequestedAt: new Date().toISOString()
+    });
+    M.state.myAdminRequestStatus = 'pending';
+    M.toast('👑 בקשתך למצב ניהול נשלחה למנהל הראשי ✓');
+    M.sendCloudPush({
+      target: 'admin',
+      title: '👑 בקשה לכניסה למצב ניהול',
+      body: `${M.state.displayName || M.state.email}${cleanReason ? ': ' + cleanReason.slice(0, 140) : ' מבקש הרשאת מצב ניהול'}`,
+      tag: 'admin-req-' + Date.now()
+    });
+  };
+
+  M.setDelegatedAdmin = async function (targetEmail, grant) {
+    if (!M.state.isSuperAdmin || !targetEmail) return;
+    const em = M.normEmail(targetEmail);
+    await db.collection('access_requests').doc(em).update({
+      adminGranted: !!grant,
+      adminRequestStatus: grant ? 'approved' : 'revoked',
+      adminUpdatedAt: new Date().toISOString()
+    });
+    M.toast(grant ? '👑 אושר מצב ניהול למשתמש ✓' : '⬇️ המשתמש הוצא ממצב ניהול ✓');
+    M.sendCloudPush({
+      target: 'emails',
+      emails: [em],
+      title: grant ? '👑 אושר לך מצב ניהול!' : '👁️ הוחזרת למצב צפייה',
+      body: grant ? 'המנהל הראשי פתח לך גישה למצב ניהול ברל״שון 187.' : 'הרשאת מצב הניהול הסתיימה — המערכת חזרה למצב צפייה בלבד.',
+      tag: 'admin-grant-' + Date.now()
+    });
+  };
+
+  function enterAppWithRole(role, user, isModeSwitch) {
     M.state.role = role;
+    M.state.isSuperAdmin = M.normEmail(user && user.email) === SUPER_ADMIN_EMAIL;
+    M.state.isDelegatedAdmin = !M.state.isSuperAdmin && role === 'admin';
     try {
       localStorage.setItem('relashon_verified_uid', user.uid);
       localStorage.setItem('relashon_verified_role', role);
@@ -1716,12 +1810,19 @@
     document.querySelectorAll('.m-admin-only').forEach(el => {
       el.classList.toggle('hidden', role !== 'admin');
     });
+    const prevBan = document.getElementById('mPreviewViewerBanner');
+    if (prevBan) prevBan.classList.toggle('hidden', !(M.state.isSuperAdmin && role === 'viewer'));
 
-    M.loadLocalCache();
+    if (!isModeSwitch) M.loadLocalCache();
     M.refreshUserHeader();
     showAuthState('app');
     M.startRealtimeListeners();
-    if (!M.handleDeepLinkUrl(location.href)) {
+    if (!M.state.isSuperAdmin) startOwnAccessListener(M.state.email);
+    if (isModeSwitch) {
+      const curTab = M.state.activeTab || 'overview';
+      const safeTab = (role !== 'admin' && (curTab === 'tasks' || curTab === 'templates')) ? 'overview' : curTab;
+      M.switchTab(safeTab, true);
+    } else if (!M.handleDeepLinkUrl(location.href)) {
       M.switchTab('overview', true);
     }
   }
@@ -1733,6 +1834,7 @@
         await db.collection('push_tokens').doc(`${M.state.email}__${M.getDeviceId()}`).delete();
       } catch (e) {}
     }
+    stopOwnAccessListener();
     M.clearListeners();
     if (M.closeChatOverlay) M.closeChatOverlay();
     if (M.closeBirthdayModal) M.closeBirthdayModal();
@@ -1740,6 +1842,9 @@
       ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url', 'relashon_fcm_registered'].forEach(k => localStorage.removeItem(k));
     } catch (e) {}
     M.state.role = null;
+    M.state.isSuperAdmin = false;
+    M.state.isDelegatedAdmin = false;
+    M.state.myAdminRequestStatus = '';
     M.state.fcmToken = '';
     M.state.contacts = [];
     M.state.events = [];
@@ -1754,7 +1859,9 @@
   // ==================== NAVIGATION, HEADER, DRAWER & SHEETS ====================
   M.refreshUserHeader = function () {
     const name = M.state.displayName || M.state.email.split('@')[0] || 'משתמש';
-    const roleLbl = M.state.role === 'admin' ? '👑 רל״ש (מנהל)' : '👁️ צופה מאושר';
+    const roleLbl = M.state.isSuperAdmin
+      ? (M.state.role === 'admin' ? '👑 מנהל ראשי (רל״ש)' : '👁️ תצוגת צופה (מנהל ראשי)')
+      : (M.state.role === 'admin' ? '👑 מצב ניהול זמני' : '👁️ צופה מאושר');
     const dName = document.getElementById('mDrawerName');
     const dRole = document.getElementById('mDrawerRole');
     const dAv = document.getElementById('mDrawerAvatar');
@@ -1773,7 +1880,9 @@
   M.updateBadges = function () {
     const isAdmin = M.state.role === 'admin';
     const pendingRsvp = isAdmin ? M.state.rsvpChangeRequests.filter(r => r.status === 'pending').length : 0;
-    const pendingAccess = isAdmin ? M.state.accessRequests.filter(r => r.status === 'pending').length : 0;
+    const pendingAccess = M.state.isSuperAdmin
+      ? M.state.accessRequests.filter(r => r.status === 'pending' || (r.status === 'approved' && r.adminRequestStatus === 'pending' && !r.adminGranted)).length
+      : 0;
     const newIdeas = isAdmin ? M.state.siteIdeas.filter(i => i.status === 'new').length : 0;
     const chatUnread = M.state.chatUnreadCount || 0;
 
@@ -2134,6 +2243,8 @@
       if (M.alertAction) M.alertAction();
     });
     document.getElementById('mSwReloadBtn').addEventListener('click', () => M.forceAppUpdate());
+    const retAdmBtn = document.getElementById('mReturnAdminBtn');
+    if (retAdmBtn) retAdmBtn.addEventListener('click', () => M.toggleSuperAdminMode());
 
     const darkBtn = document.getElementById('mDrawerDarkBtn');
     darkBtn.textContent = document.documentElement.classList.contains('dark') ? '☀️ מצב בהיר' : '🌙 מצב כהה';
