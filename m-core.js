@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.3.0';
+  const APP_VERSION = '18.4.0';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -447,7 +447,8 @@
         messaging.onMessage(payload => {
           if (Date.now() - (M._lastAlertAt || 0) < 3000) return;
           const n = (payload && payload.notification) || (payload && payload.data) || {};
-          if (n.title) M.showLiveAlert(n.title, n.body || '');
+          const linkUrl = (payload && payload.data && payload.data.url) || (payload && payload.fcmOptions && payload.fcmOptions.link) || '';
+          if (n.title) M.showLiveAlert(n.title, n.body || '', linkUrl ? () => M.handleDeepLinkUrl(linkUrl) : null);
         });
       }
       if (!silent) M.toast('☁️ המכשיר נרשם להתראות Push ברקע ✓');
@@ -1677,6 +1678,32 @@
     showAuthState('pending');
   }
 
+  M.handleDeepLinkUrl = function (rawUrl) {
+    try {
+      const u = new URL(rawUrl || location.href, location.href);
+      const tParam = u.searchParams.get('tab');
+      const evParam = u.searchParams.get('ev');
+      if (evParam) {
+        M.state.rsvpEventId = evParam;
+        M.state.rsvpMode = 'meetings';
+        M.state.rsvpSearch = '';
+        M.state.rsvpStatusFilter = 'all';
+        const hitEv = M.state.events.find(e => e.id === evParam);
+        if (hitEv && M.getEventDateIso(hitEv) < M.getTodayIsoIl()) M.state.showPast = true;
+      }
+      if (tParam && ['overview', 'calendar', 'rsvp', 'phonebook', 'tasks', 'templates'].includes(tParam)) {
+        if ((tParam !== 'tasks' && tParam !== 'templates') || M.state.role === 'admin') {
+          M.closeSheet();
+          M.closeDrawer();
+          if (M.closeChatOverlay) M.closeChatOverlay();
+          M.switchTab(tParam, true);
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  };
+
   function enterAppWithRole(role, user) {
     M.state.role = role;
     try {
@@ -1694,17 +1721,9 @@
     M.refreshUserHeader();
     showAuthState('app');
     M.startRealtimeListeners();
-    let initTab = 'overview';
-    try {
-      const sp = new URLSearchParams(location.search || '');
-      const tParam = sp.get('tab');
-      const evParam = sp.get('ev');
-      if (evParam) M.state.rsvpEventId = evParam;
-      if (tParam && ['overview', 'calendar', 'rsvp', 'phonebook', 'tasks', 'templates'].includes(tParam)) {
-        if ((tParam !== 'tasks' && tParam !== 'templates') || role === 'admin') initTab = tParam;
-      }
-    } catch (e) {}
-    M.switchTab(initTab, true);
+    if (!M.handleDeepLinkUrl(location.href)) {
+      M.switchTab('overview', true);
+    }
   }
 
   M.signOut = async function () {
@@ -1935,6 +1954,13 @@
         });
       });
     }).catch(() => {});
+
+    navigator.serviceWorker.addEventListener('message', ev => {
+      const d = ev && ev.data;
+      if (d && d.type === 'RELASHON_NAVIGATE' && d.url) {
+        M.handleDeepLinkUrl(d.url);
+      }
+    });
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (M._reloadingSw) return;

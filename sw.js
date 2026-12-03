@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'relashon-187-maint-v106';
+const CACHE_NAME = 'relashon-187-v107';
 const ICON_URL = './icon-192.png';
 
 self.addEventListener('install', function () {
@@ -61,7 +61,7 @@ self.addEventListener('fetch', function (event) {
 function showSafeNotification(title, body, url, tag) {
   var absIcon = new URL(ICON_URL, self.registration.scope).href;
   var fullOpts = {
-    body: body || '׳¢׳“׳›׳•׳ ׳—׳“׳© ׳׳׳¢׳¨׳›׳× ׳׳©׳›׳× ׳—׳˜׳™׳‘׳” 187',
+    body: body || 'עדכון חדש ממערכת לשכת חטיבה 187',
     icon: absIcon,
     badge: absIcon,
     dir: 'rtl',
@@ -69,9 +69,9 @@ function showSafeNotification(title, body, url, tag) {
     tag: tag || ('relashon-' + Date.now()),
     data: { url: url || './' }
   };
-  return self.registration.showNotification(title || '׳¨׳׳´׳©׳•׳ 187', fullOpts)
+  return self.registration.showNotification(title || 'רל״שון 187', fullOpts)
     .catch(function () {
-      return self.registration.showNotification(title || '׳¨׳׳´׳©׳•׳ 187', {
+      return self.registration.showNotification(title || 'רל״שון 187', {
         body: body || '',
         icon: absIcon
       });
@@ -82,12 +82,12 @@ self.addEventListener('push', function (event) {
   var raw = {};
   if (event.data) {
     try { raw = event.data.json(); }
-    catch (e) { raw = { title: '׳¨׳׳´׳©׳•׳ 187', body: event.data.text() }; }
+    catch (e) { raw = { title: 'רל״שון 187', body: event.data.text() }; }
   }
   var notif = raw.notification || {};
   var d = raw.data || {};
-  var title = notif.title || d.title || raw.title || '׳¨׳׳´׳©׳•׳ 187 ג€¢ ׳”׳×׳¨׳׳” ׳—׳“׳©׳”';
-  var body = notif.body || d.body || raw.body || '׳¢׳“׳›׳•׳ ׳—׳“׳© ׳׳׳¢׳¨׳›׳× ׳׳©׳›׳× ׳—׳˜׳™׳‘׳” 187';
+  var title = notif.title || d.title || raw.title || 'רל״שון 187 • התראה חדשה';
+  var body = notif.body || d.body || raw.body || 'עדכון חדש ממערכת לשכת חטיבה 187';
   var link = (raw.fcmOptions && raw.fcmOptions.link) || d.url || './';
   var tag = notif.tag || d.tag || raw.tag;
   event.waitUntil(showSafeNotification(title, body, link, tag));
@@ -96,12 +96,18 @@ self.addEventListener('push', function (event) {
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   var urlToOpen = (event.notification.data && event.notification.data.url) || './';
+  var absUrl = urlToOpen;
+  try { absUrl = new URL(urlToOpen, self.registration.scope).href; } catch (e) {}
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (var i = 0; i < clientList.length; i++) {
-        if ('focus' in clientList[i]) return clientList[i].focus();
+        var client = clientList[i];
+        if (client && 'focus' in client) {
+          try { client.postMessage({ type: 'RELASHON_NAVIGATE', url: absUrl }); } catch (e) {}
+          return client.focus();
+        }
       }
-      if (clients.openWindow) return clients.openWindow(urlToOpen);
+      if (clients.openWindow) return clients.openWindow(absUrl);
     })
   );
 });

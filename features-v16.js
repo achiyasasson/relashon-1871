@@ -571,8 +571,8 @@
           abar.id = 'v16AdminPushRsvpBar';
           abar.className = 'mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap';
           abar.innerHTML =
-            '<span class="text-xs font-bold text-slate-500 dark:text-slate-400">שלח התראת Push לטלפון (גם כשהאתר סגור) למשתמשים רשומים:</span>' +
-            '<button type="button" onclick="openDesktopRsvpPushModal(selectedRsvpEventId)" class="px-3.5 py-2 rounded-xl bg-gradient-to-l from-indigo-600 to-blue-600 hover:opacity-95 text-white text-xs font-black shadow-md cursor-pointer transition flex items-center gap-1.5">🔔 שלח התראת אישור הגעה לטלפון</button>';
+            '<span class="text-xs font-bold text-slate-500 dark:text-slate-400">שלח סטטוס הגעה או תזכורת בהתראת Push לטלפון (פתיחה ישירה לזימון זה):</span>' +
+            '<button type="button" onclick="openDesktopRsvpPushModal(selectedRsvpEventId)" class="px-3.5 py-2 rounded-xl bg-gradient-to-l from-indigo-600 to-blue-600 hover:opacity-95 text-white text-xs font-black shadow-md cursor-pointer transition flex items-center gap-1.5">🔔 שלח סטטוס / התראה לטלפון</button>';
           rsvpCard.appendChild(abar);
         }
       }
@@ -1256,8 +1256,9 @@
             _desktopFcmBound = true;
             messaging.onMessage(function (payload) {
               var n = (payload && payload.notification) || (payload && payload.data) || {};
+              var linkUrl = (payload && payload.data && payload.data.url) || (payload && payload.fcmOptions && payload.fcmOptions.link) || '';
               if (n.title && typeof window.showLiveAlertBanner === 'function') {
-                window.showLiveAlertBanner('🔔', n.title, n.body || '', '', null);
+                window.showLiveAlertBanner('🔔', n.title, n.body || '', linkUrl ? 'פתח ←' : '', linkUrl ? function () { _applyDeepLinkParams(linkUrl); } : null);
               }
             });
           }
@@ -1307,8 +1308,31 @@
 
     var dateIso = _dateIsoIl(ev);
     var timeStr = ev.allDay ? 'כל היום' : (typeof formatIsoClockIl === 'function' ? formatIsoClockIl(ev.start) : '');
-    var defTitle = ('📋 נדרש אישור הגעה: ' + (ev.summary || '')).slice(0, 115);
-    var defBody = ('📅 ' + dateIso + (timeStr ? ' • ' + timeStr : '') + (ev.location ? ' • ' + ev.location : '') + ' — נא לאשר הגעה באתר רל״שון 187 🫡').slice(0, 230);
+    var rawAtts = Array.isArray(ev.attendees) ? ev.attendees.filter(function (a) { return a && String(a.email || '').indexOf('187brigade') === -1; }) : [];
+    var ovAll = {};
+    try { ovAll = JSON.parse(localStorage.getItem('relashon_rsvp_overrides') || '{}'); } catch (e) {}
+    var ovEv = ovAll[ev.id] || {};
+    var accN = 0, decN = 0, pendN = 0;
+    rawAtts.forEach(function (a) {
+      var em = String(a.email || '').toLowerCase().trim();
+      var st = (ovEv[em] && ovEv[em].status) || a.responseStatus || a.status || 'needsAction';
+      if (st === 'accepted') accN++;
+      else if (st === 'declined' || st === 'tentative') decN++;
+      else pendN++;
+    });
+    var pctN = rawAtts.length ? Math.round((accN / rawAtts.length) * 100) : 0;
+    var pushPresets = {
+      status: {
+        title: ('📊 סטטוס הגעה: ' + (ev.summary || '')).slice(0, 115),
+        body: ('✓ ' + accN + '/' + rawAtts.length + ' אישרו (' + pctN + '%) • ⏳ ' + pendN + ' ממתינים • ✗ ' + decN + ' דחו — לחץ לצפייה בסטטוס המלא 👆').slice(0, 230)
+      },
+      remind: {
+        title: ('📋 נדרש אישור הגעה: ' + (ev.summary || '')).slice(0, 115),
+        body: ('📅 ' + dateIso + (timeStr ? ' • ' + timeStr : '') + (ev.location ? ' • ' + ev.location : '') + ' — נא לאשר הגעה באתר רל״שון 187 🫡').slice(0, 230)
+      }
+    };
+    var defTitle = pushPresets.status.title;
+    var defBody = pushPresets.status.body;
 
     modal.innerHTML =
       '<div class="w-full max-w-xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 text-center shadow-2xl">' +
@@ -1435,9 +1459,13 @@
             '<button type="button" id="v16PushCloseX" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center font-black cursor-pointer">✕</button>' +
           '</div>' +
           '<div class="p-4 space-y-3 overflow-y-auto flex-1">' +
+            '<div class="grid grid-cols-2 gap-1.5">' +
+              '<button type="button" id="v16PushPresetStatus" class="py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-black cursor-pointer transition">📊 שלח סטטוס הגעה</button>' +
+              '<button type="button" id="v16PushPresetRemind" class="py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition">⏰ תזכורת לאישור</button>' +
+            '</div>' +
             '<div class="grid grid-cols-1 gap-2">' +
               '<div><label class="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">כותרת ההתראה</label><input id="v16PushTitle" maxlength="120" value="' + _esc(defTitle) + '" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"></div>' +
-              '<div><label class="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">תוכן ההודעה</label><textarea id="v16PushBody" rows="2" maxlength="240" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white">' + _esc(defBody) + '</textarea></div>' +
+              '<div><label class="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">תוכן ההודעה (לחיצה תפתח ישירות את עמוד אישורי ההגעה של הזימון)</label><textarea id="v16PushBody" rows="2" maxlength="240" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white">' + _esc(defBody) + '</textarea></div>' +
             '</div>' +
             '<input id="v16PushSearch" type="search" placeholder="🔍 חפש משתמש רשום לפי שם, תפקיד או מייל..." class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white">' +
             '<div class="flex items-center gap-1.5 flex-wrap">' +
@@ -1486,6 +1514,19 @@
 
       document.getElementById('v16PushCloseX').onclick = function () { modal.classList.add('hidden'); };
       document.getElementById('v16PushCancel').onclick = function () { modal.classList.add('hidden'); };
+      var pStBtn = document.getElementById('v16PushPresetStatus');
+      var pRmBtn = document.getElementById('v16PushPresetRemind');
+      function setPreset(key) {
+        var tEl = document.getElementById('v16PushTitle'), bEl = document.getElementById('v16PushBody');
+        if (tEl) tEl.value = pushPresets[key].title;
+        if (bEl) bEl.value = pushPresets[key].body;
+        var actCls = 'py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-black cursor-pointer transition';
+        var offCls = 'py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition';
+        if (pStBtn) pStBtn.className = key === 'status' ? actCls : offCls;
+        if (pRmBtn) pRmBtn.className = key === 'remind' ? actCls : offCls;
+      }
+      if (pStBtn) pStBtn.onclick = function () { setPreset('status'); };
+      if (pRmBtn) pRmBtn.onclick = function () { setPreset('remind'); };
       searchInp.addEventListener('input', renderLists);
       document.getElementById('v16PushPickPend').onclick = function () {
         selected = {};
@@ -1535,17 +1576,24 @@
     });
   };
 
-  function _applyDeepLinkParams() {
+  function _applyDeepLinkParams(rawUrl) {
     try {
-      var sp = new URLSearchParams(location.search || '');
-      var tab = sp.get('tab');
-      var evId = sp.get('ev');
+      var u = new URL(rawUrl || location.href, location.href);
+      var tab = u.searchParams.get('tab');
+      var evId = u.searchParams.get('ev');
       if (evId && typeof selectedRsvpEventId !== 'undefined') selectedRsvpEventId = evId;
       if (tab === 'rsvp' && typeof switchTab === 'function') {
         switchTab('rsvp');
         if (evId && typeof selectRsvpEvent === 'function') setTimeout(function () { selectRsvpEvent(evId); }, 180);
       }
     } catch (e) {}
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (d && d.type === 'RELASHON_NAVIGATE' && d.url) _applyDeepLinkParams(d.url);
+    });
   }
 
   // Bootstrap once DOM & Auth settle

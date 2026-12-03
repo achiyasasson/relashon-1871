@@ -817,7 +817,7 @@
 
             ${isAdmin ? `
               <div class="m-pills">
-                <button type="button" class="m-btn m-btn-primary m-btn-xs" id="mRsvpPushBtn">🔔 שלח התראה לטלפון</button>
+                <button type="button" class="m-btn m-btn-primary m-btn-xs" id="mRsvpPushBtn">🔔 שלח סטטוס / התראה לטלפון</button>
                 <button type="button" class="m-btn m-btn-amber-soft m-btn-xs" id="mRsvpBulkWa">💬 תזכורת WA (${pend})</button>
                 <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mRsvpBriefBtn">📊 דו״ח למח״ט</button>
                 <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mRsvpAddAttBtn">➕ הוסף מוזמן</button>
@@ -1153,22 +1153,36 @@
     });
   };
 
-  // Admin Targeted RSVP Push Notification Sheet (to any registered site user!)
+  // Admin Targeted RSVP Push Notification Sheet (Status Update OR Reminder to any registered user!)
   M.openRsvpPushSheet = async function (ev, focusAtt) {
     if (M.state.role !== 'admin' || !ev) return;
     const dIso = M.getEventDateIso(ev);
     const timeStr = ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start);
-    const defaultTitle = `📋 נדרש אישור הגעה: ${ev.summary}`.slice(0, 115);
-    const defaultBody = `📅 ${M.formatHeShort(dIso)} • ${timeStr}${ev.location ? ' • ' + ev.location : ''} — נא לאשר הגעה באתר רל״שון 187 🫡`.slice(0, 230);
+    const atts = M.unifyAttendees(ev);
+    const accCnt = atts.filter(a => a.status === 'accepted').length;
+    const decCnt = atts.filter(a => a.status === 'declined' || a.status === 'tentative').length;
+    const pendCnt = atts.length - accCnt - decCnt;
+    const pct = atts.length ? Math.round((accCnt / atts.length) * 100) : 0;
+
+    const presets = {
+      status: {
+        title: `📊 סטטוס הגעה: ${ev.summary}`.slice(0, 115),
+        body: `✓ ${accCnt}/${atts.length} אישרו (${pct}%) • ⏳ ${pendCnt} ממתינים • ✗ ${decCnt} דחו — לחץ לצפייה בסטטוס המלא 👆`.slice(0, 230)
+      },
+      remind: {
+        title: `📋 נדרש אישור הגעה: ${ev.summary}`.slice(0, 115),
+        body: `📅 ${M.formatHeShort(dIso)} • ${timeStr}${ev.location ? ' • ' + ev.location : ''} — נא לאשר הגעה באתר רל״שון 187 🫡`.slice(0, 230)
+      }
+    };
+    let pushMode = focusAtt ? 'remind' : 'status';
 
     M.openSheet({
-      title: '🔔 שליחת התראת אישור הגעה לטלפון',
+      title: '🔔 שליחת סטטוס / התראת אישור הגעה',
       sub: `${ev.summary} • ${M.formatHeShort(dIso)}`,
       html: `<div class="m-empty"><div class="m-spinner" style="margin:0 auto 10px"></div><strong>טוען רשימת משתמשים רשומים...</strong></div>`
     });
 
     const regUsers = await M.fetchRegisteredPushUsers();
-    const atts = M.unifyAttendees(ev);
 
     // Map each registered email to its matching meeting attendee (if invited)
     const attByEmail = new Map();
@@ -1217,8 +1231,8 @@
     }
 
     let searchQ = '';
-    let titleDraft = defaultTitle;
-    let bodyDraft = defaultBody;
+    let titleDraft = presets[pushMode].title;
+    let bodyDraft = presets[pushMode].body;
 
     const statusBadge = (att) => {
       if (!att) return '';
@@ -1266,13 +1280,18 @@
                 ⚠️ <strong>${M.esc(focusAtt.name)}</strong> לא זוהה כרשום לאתר לפי המייל שלו ביומן — ניתן לבחור אותו למטה אם הוא רשום במייל אחר.
               </div>` : ''}
 
+            <div class="m-segment">
+              <button type="button" class="m-segment-btn ${pushMode === 'status' ? 'active' : ''}" data-push-mode="status">📊 שלח סטטוס הגעה</button>
+              <button type="button" class="m-segment-btn ${pushMode === 'remind' ? 'active' : ''}" data-push-mode="remind">⏰ תזכורת לאישור</button>
+            </div>
+
             <div class="m-form-stack">
               <div class="m-field">
                 <label>כותרת ההתראה</label>
                 <input id="mPushTitleInp" maxlength="120" value="${M.esc(titleDraft)}" />
               </div>
               <div class="m-field">
-                <label>תוכן ההודעה (לחיצה תפתח ישירות את אישור ההגעה לדיון)</label>
+                <label>תוכן ההודעה (לחיצה תפתח ישירות את עמוד אישורי ההגעה של הזימון)</label>
                 <textarea id="mPushBodyInp" rows="2" maxlength="240">${M.esc(bodyDraft)}</textarea>
               </div>
             </div>
@@ -1326,6 +1345,16 @@
 
           tInp.addEventListener('input', () => { titleDraft = tInp.value; });
           bInp.addEventListener('input', () => { bodyDraft = bInp.value; });
+          body.querySelectorAll('[data-push-mode]').forEach(btn => btn.addEventListener('click', () => {
+            const m = btn.dataset.pushMode;
+            if (!presets[m]) return;
+            pushMode = m;
+            titleDraft = presets[m].title;
+            bodyDraft = presets[m].body;
+            tInp.value = titleDraft;
+            bInp.value = bodyDraft;
+            body.querySelectorAll('[data-push-mode]').forEach(x => x.classList.toggle('active', x === btn));
+          }));
 
           let _srT = null;
           sInp.addEventListener('input', () => {
