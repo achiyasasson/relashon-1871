@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.3.1';
+  const APP_VERSION = '17.4.0';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -1545,6 +1545,31 @@
     });
   }
 
+  M.forceAppUpdate = async function () {
+    M.toast('🚀 בודק ומוריד גרסה חדשה...', 4000);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    } catch (e) {}
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) {
+          try { await r.update(); } catch (e) {}
+          if (r.waiting) {
+            try { r.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+          }
+          try { await r.unregister(); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    const url = new URL(location.href);
+    url.searchParams.set('_upd', String(Date.now()));
+    location.replace(url.toString());
+  };
+
   function updateOfflineBanner() {
     const b = document.getElementById('mOfflineBanner');
     const t = document.getElementById('mOfflineText');
@@ -1595,6 +1620,8 @@
       try { sessionStorage.setItem('relashon_force_desktop', '1'); } catch (e) {}
       location.href = './index.html?desktop=1';
     });
+    const authUpdBtn = document.getElementById('mAuthForceUpdateBtn');
+    if (authUpdBtn) authUpdBtn.addEventListener('click', () => M.forceAppUpdate());
 
     document.getElementById('mGoogleSignInBtn').addEventListener('click', async () => {
       showAuthState('login');
@@ -1670,10 +1697,7 @@
       document.getElementById('mLiveAlert').classList.add('hidden');
       if (M.alertAction) M.alertAction();
     });
-    document.getElementById('mSwReloadBtn').addEventListener('click', () => {
-      if (M.swWaiting) M.swWaiting.postMessage({ type: 'SKIP_WAITING' });
-      else location.reload();
-    });
+    document.getElementById('mSwReloadBtn').addEventListener('click', () => M.forceAppUpdate());
 
     const darkBtn = document.getElementById('mDrawerDarkBtn');
     darkBtn.textContent = document.documentElement.classList.contains('dark') ? '☀️ מצב בהיר' : '🌙 מצב כהה';

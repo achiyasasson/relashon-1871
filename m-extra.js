@@ -31,6 +31,7 @@
       <button type="button" class="m-drawer-item" data-dr="conflicts"><span class="m-drawer-item-left"><span>⚠️</span><span>בדיקת חפיפות בלו״ז</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="print"><span class="m-drawer-item-left"><span>🖨️</span><span>תדריך פיקודי להדפסה / PDF</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="notif"><span class="m-drawer-item-left"><span>🔔</span><span>התראות והוספה למסך הבית</span></span><span>‹</span></button>
+      <button type="button" class="m-drawer-item" data-dr="update"><span class="m-drawer-item-left"><span>🚀</span><span>עדכון גרסה</span></span><span class="m-tag m-tag-blue">v${M.esc(M.version)}</span></button>
       <button type="button" class="m-drawer-item m-ops-hide" data-dr="stickies"><span class="m-drawer-item-left"><span>📌</span><span>פתקיות מהירות (Post-It)</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item m-ops-hide" data-dr="game"><span class="m-drawer-item-left"><span>🎮</span><span>משחקי חטיבה 187 (2.0)</span></span><span class="m-tag m-tag-purple">שחק</span></button>
 
@@ -56,6 +57,7 @@
         else if (act === 'conflicts') M.openConflictsSheet();
         else if (act === 'print') M.openPrintCommandBrief('day');
         else if (act === 'notif') M.openNotifGuideSheet();
+        else if (act === 'update') M.forceAppUpdate();
         else if (act === 'stickies') M.openStickyNotesSheet();
         else if (act === 'game') window.openYonatanGameModal('archery');
         else if (act === 'templates') M.switchTab('templates');
@@ -1568,7 +1570,12 @@
             <span class="m-tag m-tag-emerald">📒 ${M.state.contacts.length} אנשי סגל</span>
             ${M.state.role === 'admin' ? `<span class="m-tag m-tag-amber">✅ ${M.state.tasks.filter(t => !t.completed).length} משימות פתוחות</span>` : ''}
           </div>
-        </div>`
+          <button type="button" class="m-btn m-btn-primary m-btn-full" id="mEmblemUpdateBtn">🚀 עדכון גרסה עכשיו</button>
+        </div>`,
+      onMount(body) {
+        const b = body.querySelector('#mEmblemUpdateBtn');
+        if (b) b.addEventListener('click', () => M.forceAppUpdate());
+      }
     });
   };
 
