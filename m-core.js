@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.4.0';
+  const APP_VERSION = '17.5.0';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -649,6 +649,27 @@
     if (/טקס|אזכרה|הענקת דרגות|פרידה|החלפת/.test(txt)) return 'ceremony';
     if (/סגור|אישי|בית עלמין|רפואי/.test(txt)) return 'closed';
     return 'meeting';
+  };
+
+  M.cleanBirthdayName = function (raw) {
+    return String(raw || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/מ\.?\s*א\.?\s*[:\-]?\s*\d+/g, ' ')
+      .replace(/\+?\d[\d\s\-]{4,}/g, ' ')
+      .replace(/יום הולדת|יומולדת|מזל טוב|birthday/gi, ' ')
+      .replace(/[🎂🎉🎈🥳🎁]/g, ' ')
+      .replace(/^[\s\-–—:,|]+|[\s\-–—:,|]+$/g, '')
+      .replace(/^ל(?:־|-|\s)+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  M.buildBirthdayShareUrl = function (cleanName, dateIso) {
+    const u = new URL('./birthday.html', location.href);
+    if (cleanName) u.searchParams.set('n', cleanName);
+    if (dateIso) u.searchParams.set('d', dateIso);
+    return u.href;
   };
 
   M.CAT_LABELS = {

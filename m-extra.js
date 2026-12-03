@@ -1455,15 +1455,20 @@
     const diffDays = Math.round((new Date(dIso + 'T12:00:00Z') - new Date(today + 'T12:00:00Z')) / 86400000);
     const badgeTxt = diffDays === 0 ? '🎉 היום חוגגים יום הולדת!!' : diffDays === 1 ? '🎈 מחר יום הולדת!' : `🎈 בעוד ${diffDays} ימים`;
 
-    // Clean person name & match phonebook for direct WhatsApp wish
-    const cleanName = String(ev.summary || '')
-      .replace(/יום הולדת|יומולדת|מזל טוב|ל-|ל\s|🎂|🎉|🎈|-|:/g, ' ')
-      .replace(/\s+/g, ' ').trim() || ev.summary;
+    // Clean person name (strip parentheses, phone numbers & personal IDs)
+    const cleanName = M.cleanBirthdayName(ev.summary) || 'חבר יקר';
+    const shareUrl = M.buildBirthdayShareUrl(cleanName, dIso);
+
+    // Match phonebook first; for Admin, also allow extracting 05x phone from event text for wa.me target only
     const matched = M.state.contacts.find(c => {
       const fn = M.contactFullName(c).toLowerCase();
       return fn && (cleanName.toLowerCase().includes(fn) || fn.includes(cleanName.toLowerCase()));
     });
-    const canPhone = matched && (M.state.role === 'admin' || (!matched.redacted && !M.isSeniorContact(matched))) ? matched.phone : '';
+    let canPhone = matched && (M.state.role === 'admin' || (!matched.redacted && !M.isSeniorContact(matched))) ? matched.phone : '';
+    if (!canPhone && M.state.role === 'admin') {
+      const mPhone = `${ev.summary || ''} ${ev.description || ''}`.match(/05\d[\-\s]?\d{3}[\-\s]?\d{4}/);
+      if (mPhone) canPhone = mPhone[0];
+    }
 
     const balloonColors = ['#ec4899', '#f59e0b', '#3b82f6', '#10b981', '#a855f7', '#ef4444', '#06b6d4', '#eab308'];
     let balloonsHtml = '';
@@ -1487,12 +1492,13 @@
         <button type="button" class="m-bday-close" id="mBdayCloseBtn" aria-label="סגור">✕</button>
         <div class="m-bday-emoji">🎂🎈</div>
         <h2 class="m-bday-title">מזל טוב בחטיבת יהונתן 187!</h2>
-        <div class="m-bday-name">${M.esc(ev.summary)}</div>
+        <div class="m-bday-name">${M.esc(cleanName)}</div>
         <div class="m-bday-badge">${M.esc(badgeTxt)}</div>
         <div style="font-size:13px;color:#cbd5e1">${M.esc(M.formatHeDate(dIso))} • ${M.esc(M.getHebrewCalendarDate(dIso))}</div>
         <div class="m-btn-stack" style="margin-top:6px">
           <button type="button" class="m-btn m-btn-emerald m-btn-lg m-btn-full" id="mBdayWaBtn">💬 שלח ברכת יום הולדת בוואטסאפ</button>
-          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mBdayAllBtn" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.2)">📅 לכל ימי ההולדת ביומן</button>
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mBdayCopyLinkBtn" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.24)">🔗 העתק קישור חגיגה לשליחה</button>
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mBdayAllBtn" style="background:rgba(255,255,255,0.08);color:#e2e8f0;border-color:rgba(255,255,255,0.16)">📅 לכל ימי ההולדת ביומן</button>
         </div>
       </div>`;
     document.body.appendChild(wrap);
@@ -1502,8 +1508,11 @@
     wrap.querySelector('#mBdayCloseBtn').addEventListener('click', M.closeBirthdayModal);
     wrap.addEventListener('click', e => { if (e.target === wrap) M.closeBirthdayModal(); });
     wrap.querySelector('#mBdayWaBtn').addEventListener('click', () => {
-      const msg = `🎂🎈 מזל טוב ענק ${cleanName}! מאחלים לך בריאות, אושר והצלחה רבה — חטיבת יהונתן 187 🫡🎉`;
+      const msg = `🎂🎈 מזל טוב ענק ${cleanName}!\nמאחלים לך בריאות, אושר והצלחה רבה — חטיבת יהונתן 187 🫡🎉\n\nפתחנו לך ברכה חגיגית באתר החטיבה 👇\n${shareUrl}`;
       window.open(M.waUrl(canPhone, msg), '_blank');
+    });
+    wrap.querySelector('#mBdayCopyLinkBtn').addEventListener('click', () => {
+      M.copyText(shareUrl, 'קישור החגיגה הועתק ללוח ✓');
     });
     wrap.querySelector('#mBdayAllBtn').addEventListener('click', () => {
       M.closeBirthdayModal();

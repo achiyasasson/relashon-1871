@@ -91,7 +91,7 @@
       `📌 ${todayEvs.length} אירועים ביומן היום`,
       nextMeeting ? `✅ הדיון הקרוב: ${nextMeeting.summary} (${nextAcc}/${nextAtts.length} אישרו)` : null,
       isAdmin && pendingTasks ? `📋 ${pendingTasks} משימות לשכה פתוחות` : null,
-      nextBday ? `🎂 יום הולדת קרוב: ${nextBday.summary}` : null
+      nextBday ? `🎂 יום הולדת קרוב: ${M.cleanBirthdayName(nextBday.summary) || nextBday.summary}` : null
     ].filter(Boolean).join('   •   ');
 
     main.innerHTML = `
@@ -199,7 +199,7 @@
             <div class="m-row-between">
               <div>
                 <div style="font-weight:800;font-size:14.5px;color:var(--pink)">🎂🎈 יום הולדת קרוב — לחץ לחגיגה!</div>
-                <div style="font-weight:800;font-size:15.5px;margin-top:3px">${M.esc(nextBday.summary)}</div>
+                <div style="font-weight:800;font-size:15.5px;margin-top:3px">${M.esc(M.cleanBirthdayName(nextBday.summary) || nextBday.summary)}</div>
                 <div class="m-subtle">${M.esc(M.formatHeDate(M.getEventDateIso(nextBday)))}</div>
               </div>
               <span class="m-btn m-btn-primary m-btn-sm" style="background:linear-gradient(135deg,#ec4899,#8b5cf6)">🎉 חגוג</span>
