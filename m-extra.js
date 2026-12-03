@@ -1266,7 +1266,10 @@
   M.openNotifGuideSheet = function () {
     const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    const hasNotifApi = 'Notification' in window;
+    const perm = hasNotifApi ? Notification.permission : 'unsupported';
+    const hasSw = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller;
+    const osOpen = localStorage.getItem('relashon_notif_os_open') !== 'false';
 
     M.openSheet({
       title: '🔔 התראות והתקנה בטלפון',
@@ -1274,19 +1277,34 @@
         <div class="m-stack">
           <div class="m-card m-card-tight m-stack-sm">
             <strong>סטטוס התראות במכשיר:</strong>
-            <div class="m-tag ${perm === 'granted' ? 'm-tag-emerald' : 'm-tag-amber'}" style="align-self:flex-start">
-              ${perm === 'granted' ? '✅ התראות מאושרות ופעילות' : perm === 'denied' ? '⛔ נחסמו בהגדרות הדפדפן' : isIos && !isStandalone ? '📲 באייפון יש להוסיף קודם למסך הבית' : '⏳ טרם הופעלו'}
+            <div class="m-tag ${perm === 'granted' ? 'm-tag-emerald' : perm === 'denied' ? 'm-tag-red' : 'm-tag-amber'}" style="align-self:flex-start">
+              ${perm === 'granted' ? '✅ הרשאת התראות מאושרת' : perm === 'denied' ? '⛔ נחסם בהגדרות הטלפון/דפדפן' : isIos && !isStandalone ? '📲 באייפון חובה לפתוח מהאייקון במסך הבית' : '⏳ טרם אושרה הרשאה'}
             </div>
-            <div class="m-row">
-              <button type="button" class="m-btn m-btn-primary m-btn-sm" style="flex:1" id="mNgEnable">🔔 הפעל התראות</button>
-              <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mNgTest">🧪 בדיקה</button>
+
+            <div class="m-subtle" style="font-size:12px;display:flex;flex-wrap:wrap;gap:6px">
+              <span>API: ${hasNotifApi ? '✓' : '✕'}</span> •
+              <span>SW: ${hasSw ? '✓ פעיל' : '⏳ נטען'}</span> •
+              <span>מסך בית: ${isStandalone ? '✓ כן' : 'דפדפן'}</span>
             </div>
+
+            <div id="mNgDiagMsg" class="m-subtle hidden" style="padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)"></div>
+
+            <div class="m-btn-stack">
+              ${perm !== 'granted' ? `<button type="button" class="m-btn m-btn-primary m-btn-full" id="mNgEnable">🔔 הפעל ואשר התראות בטלפון</button>` : ''}
+              <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mNgTestNow">🧪 שלח התראת טלפון עכשיו</button>
+              <button type="button" class="m-btn m-btn-primary-soft m-btn-full" id="mNgTestDelay">⏱️ שלח בעוד 5 שניות (צא למסך הבית)</button>
+            </div>
+
+            <label class="m-check-row" style="margin-top:4px">
+              <input type="checkbox" id="mNgOsOpenChk" ${osOpen ? 'checked' : ''} />
+              <span>הקפץ התראת טלפון גם כשהאפליקציה פתוחה</span>
+            </label>
           </div>
 
           <div class="m-card m-card-tight m-stack-sm">
             <strong>📲 התקנה כאפליקציה על מסך הבית</strong>
-            ${isIos ? `<p class="m-subtle" style="margin:0">באייפון (Safari): לחץ על כפתור השיתוף ⬆️ למטה ← בחר <strong>"הוסף למסך הבית"</strong> ← פתח מהאייקון החדש ואשר התראות.</p>`
-              : `<p class="m-subtle" style="margin:0">באנדרואיד (Chrome): לחץ על ⋮ למעלה ← <strong>"התקן אפליקציה" / "הוסף למסך הבית"</strong>.</p>`}
+            ${isIos ? `<p class="m-subtle" style="margin:0">באייפון (iOS 16.4+): ב-Safari לחץ על כפתור השיתוף ⬆️ למטה ← בחר <strong>"הוסף למסך הבית"</strong> ← פתח <strong>רק</strong> מהאייקון החדש במסך הבית ולחץ למעלה "הפעל התראות".</p>`
+              : `<p class="m-subtle" style="margin:0">באנדרואיד (Chrome): לחץ על ⋮ למעלה ← <strong>"התקן אפליקציה" / "הוסף למסך הבית"</strong>, וודא שבהגדרות Chrome התראות לאתר מאופשרות.</p>`}
           </div>
 
           <div class="m-card m-card-tight m-stack-sm">
@@ -1295,15 +1313,54 @@
           </div>
         </div>`,
       onMount(body) {
-        body.querySelector('#mNgEnable').addEventListener('click', async () => {
-          if (!('Notification' in window)) { M.toast(isIos ? 'באייפון יש לפתוח דרך האייקון במסך הבית' : 'הדפדפן לא תומך בהתראות'); return; }
-          const res = await Notification.requestPermission();
-          M.toast(res === 'granted' ? 'התראות הופעלו בהצלחה ✓' : 'ההרשאה לא אושרה');
-          M.openNotifGuideSheet();
+        const diag = body.querySelector('#mNgDiagMsg');
+        const showDiag = (txt, isErr) => {
+          diag.textContent = txt;
+          diag.style.color = isErr ? 'var(--red)' : 'var(--emerald)';
+          diag.classList.remove('hidden');
+        };
+        const ensurePerm = async () => {
+          if (!('Notification' in window)) {
+            showDiag(isIos ? 'באייפון התראות פועלות רק לאחר הוספה למסך הבית (דרך Safari) ופתיחה מהאייקון.' : 'הדפדפן לא תומך בהתראות.', true);
+            return false;
+          }
+          if (Notification.permission === 'default') {
+            const res = await Notification.requestPermission();
+            if (res !== 'granted') {
+              showDiag('ההרשאה לא אושרה (' + res + '). אשר התראות בהגדרות המכשיר.', true);
+              return false;
+            }
+          }
+          if (Notification.permission === 'denied') {
+            showDiag('ההתראות חסומות בהגדרות הטלפון/דפדפן — היכנס להגדרות → התראות → רל״שון 187 / Chrome ואפשר.', true);
+            return false;
+          }
+          return true;
+        };
+
+        const enBtn = body.querySelector('#mNgEnable');
+        if (enBtn) enBtn.addEventListener('click', async () => {
+          const ok = await ensurePerm();
+          if (ok) { M.toast('התראות הופעלו בהצלחה ✓'); M.openNotifGuideSheet(); }
         });
-        body.querySelector('#mNgTest').addEventListener('click', () => {
+
+        body.querySelector('#mNgTestNow').addEventListener('click', async () => {
+          if (!(await ensurePerm())) return;
           if (navigator.vibrate) try { navigator.vibrate([120, 60, 120]); } catch (e) {}
-          M.showLiveAlert('🔔 בדיקת התראה — רל״שון 187', 'ההתראות והרטט עובדים תקין!');
+          const r = await M.sendOsNotification('🔔 בדיקת התראה — רל״שון 187', 'התראת הטלפון עובדת תקין! 🫡', { tag: 'test-now-' + Date.now() });
+          if (r.ok) showDiag('✅ התראת טלפון נשלחה בהצלחה (' + r.via + ')!', false);
+          else showDiag('✕ שגיאה בשליחה: ' + r.error, true);
+        });
+
+        body.querySelector('#mNgTestDelay').addEventListener('click', async () => {
+          if (!(await ensurePerm())) return;
+          const r = await M.sendOsNotification('🔔 בדיקת רקע — רל״שון 187', 'התראת מסך הנעילה עובדת! 🫡', { delayMs: 5000, tag: 'test-delay-' + Date.now() });
+          if (r.ok) showDiag('⏱️ תוזמנה ל-5 שניות! צא עכשיו למסך הבית או נעל את הטלפון.', false);
+          else showDiag('✕ שגיאה בתזמון: ' + r.error, true);
+        });
+
+        body.querySelector('#mNgOsOpenChk').addEventListener('change', e => {
+          localStorage.setItem('relashon_notif_os_open', e.target.checked ? 'true' : 'false');
         });
         body.querySelector('#mNgIcs').addEventListener('click', () => M.exportIcs(M.state.events, 'relashon-187.ics'));
       }

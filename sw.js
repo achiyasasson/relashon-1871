@@ -1,7 +1,106 @@
-﻿const CACHE_NAME = "relashon-187-maint-v96",ICON_URL="./icon-192.png";
-self.addEventListener("install",function(){self.skipWaiting()});
-self.addEventListener("activate",function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return k!==CACHE_NAME}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
-self.addEventListener("fetch",function(event){var req=event.request;if(!req||"GET"!==req.method)return;var url;try{url=new URL(req.url)}catch(e){return}if(url.origin!==self.location.origin)return;if("navigate"===req.mode||/\.html?$/i.test(url.pathname)||url.pathname.endsWith("/"))return;if(!/\.(?:css|js|png|svg|ico|webp|json)$/i.test(url.pathname))return;event.respondWith(caches.open(CACHE_NAME).then(function(cache){return cache.match(req).then(function(cached){var net=fetch(req).then(function(res){if(res&&res.ok&&200===res.status)cache.put(req,res.clone());return res}).catch(function(){return cached});return cached||net})}))});
-self.addEventListener("push",function(event){var data={};if(event.data)try{data=event.data.json()}catch(e){data={title:"׳¨׳׳©׳´׳•׳ 187",body:event.data.text()}}var title=data.title||"׳¨׳׳©׳´׳•׳ 187 ג€¢ ׳”׳×׳¨׳׳” ׳—׳“׳©׳”",options={body:data.body||"׳¢׳“׳›׳•׳ ׳—׳“׳© ׳׳׳¢׳¨׳›׳× ׳׳©׳›׳× ׳—׳˜׳™׳‘׳” 187",icon:ICON_URL,badge:ICON_URL,vibrate:[200,100,200,100,200],data:data.data||{url:"./"},tag:data.tag||"relashon-notification",renotify:!0,dir:"rtl",lang:"he"};event.waitUntil(self.registration.showNotification(title,options))});
-self.addEventListener("notificationclick",function(event){event.notification.close();var urlToOpen=event.notification.data&&event.notification.data.url||"./";event.waitUntil(clients.matchAll({type:"window",includeUncontrolled:!0}).then(function(clientList){for(var i=0;i<clientList.length;i++)if("focus"in clientList[i])return clientList[i].focus();if(clients.openWindow)return clients.openWindow(urlToOpen)}))});
-self.addEventListener("message",function(event){event.data&&"SKIP_WAITING"===event.data.type&&self.skipWaiting()});
+const CACHE_NAME = 'relashon-187-v97';
+const ICON_URL = './icon-192.png';
+
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys()
+      .then(function (keys) {
+        return Promise.all(
+          keys.filter(function (k) { return k !== CACHE_NAME; })
+              .map(function (k) { return caches.delete(k); })
+        );
+      })
+      .then(function () { return self.clients.claim(); })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
+  if (!req || req.method !== 'GET') return;
+  var url;
+  try { url = new URL(req.url); } catch (e) { return; }
+  if (url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate' || /\.html?$/i.test(url.pathname) || url.pathname.endsWith('/')) return;
+  if (!/\.(?:css|js|png|svg|ico|webp|json)$/i.test(url.pathname)) return;
+
+  event.respondWith(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return cache.match(req).then(function (cached) {
+        var net = fetch(req).then(function (res) {
+          if (res && res.ok && res.status === 200) cache.put(req, res.clone());
+          return res;
+        }).catch(function () { return cached; });
+        return cached || net;
+      });
+    })
+  );
+});
+
+function showSafeNotification(title, body, url, tag) {
+  var absIcon = new URL(ICON_URL, self.registration.scope).href;
+  var fullOpts = {
+    body: body || 'עדכון חדש ממערכת לשכת חטיבה 187',
+    icon: absIcon,
+    badge: absIcon,
+    dir: 'rtl',
+    lang: 'he',
+    tag: tag || ('relashon-' + Date.now()),
+    data: { url: url || './mobile.html' }
+  };
+  return self.registration.showNotification(title || 'רל״שון 187', fullOpts)
+    .catch(function () {
+      return self.registration.showNotification(title || 'רל״שון 187', {
+        body: body || '',
+        icon: absIcon
+      });
+    });
+}
+
+self.addEventListener('push', function (event) {
+  var data = {};
+  if (event.data) {
+    try { data = event.data.json(); }
+    catch (e) { data = { title: 'רל״שון 187', body: event.data.text() }; }
+  }
+  event.waitUntil(
+    showSafeNotification(
+      data.title || 'רל״שון 187 • התראה חדשה',
+      data.body || 'עדכון חדש ממערכת לשכת חטיבה 187',
+      (data.data && data.data.url) || './mobile.html',
+      data.tag
+    )
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var urlToOpen = (event.notification.data && event.notification.data.url) || './mobile.html';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+      for (var i = 0; i < clientList.length; i++) {
+        if ('focus' in clientList[i]) return clientList[i].focus();
+      }
+      if (clients.openWindow) return clients.openWindow(urlToOpen);
+    })
+  );
+});
+
+self.addEventListener('message', function (event) {
+  var d = event.data || {};
+  if (d.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (d.type === 'SHOW_NOTIFICATION') {
+    var delay = Math.min(Math.max(Number(d.delayMs) || 0, 0), 15000);
+    event.waitUntil(
+      new Promise(function (resolve) { setTimeout(resolve, delay); }).then(function () {
+        return showSafeNotification(d.title, d.body, d.url, d.tag);
+      })
+    );
+  }
+});

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.5.1';
+  const APP_VERSION = '17.6.0';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -316,7 +316,69 @@
     M.alertTimer = setTimeout(() => box.classList.add('hidden'), 5500);
   };
 
-  M.triggerNotification = async function (title, body, onClick) {
+  M.sendOsNotification = async function (title, body, opts) {
+    const o = opts || {};
+    if (!('Notification' in window)) return { ok: false, error: 'הדפדפן אינו תומך ב-Notification API (באייפון חובה להוסיף קודם למסך הבית)' };
+    if (Notification.permission !== 'granted') return { ok: false, error: 'הרשאת ההתראות אינה מאושרת (' + Notification.permission + ')' };
+    const iconUrl = new URL('./icon-192.png', location.href).href;
+    const delayMs = Number(o.delayMs) || 0;
+
+    // 1. Prefer active Service Worker (works on Android Chrome & iOS 16.4+ Standalone PWA)
+    try {
+      if ('serviceWorker' in navigator) {
+        let reg = M.swReg || await navigator.serviceWorker.getRegistration();
+        if (!reg) reg = await navigator.serviceWorker.register('./sw.js?v=' + APP_VERSION);
+        const readyReg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise(r => setTimeout(() => r(reg), 2500))
+        ]) || reg;
+        M.swReg = readyReg;
+
+        if (delayMs > 0 && readyReg && readyReg.active) {
+          readyReg.active.postMessage({
+            type: 'SHOW_NOTIFICATION',
+            title: title || 'רל״שון 187',
+            body: body || '',
+            url: './mobile.html',
+            tag: o.tag || ('relashon-' + Date.now()),
+            delayMs
+          });
+          return { ok: true, via: 'sw-delayed' };
+        }
+
+        if (readyReg && typeof readyReg.showNotification === 'function') {
+          try {
+            await readyReg.showNotification(title || 'רל״שון 187', {
+              body: body || '',
+              icon: iconUrl,
+              badge: iconUrl,
+              dir: 'rtl',
+              lang: 'he',
+              tag: o.tag || ('relashon-' + Date.now())
+            });
+            return { ok: true, via: 'sw' };
+          } catch (iosErr) {
+            await readyReg.showNotification(title || 'רל״שון 187', { body: body || '', icon: iconUrl });
+            return { ok: true, via: 'sw-min' };
+          }
+        }
+      }
+    } catch (swErr) {
+      console.warn('SW showNotification failed:', swErr);
+    }
+
+    // 2. Fallback to window Notification API (non-SW browsers)
+    try {
+      const fire = () => new Notification(title || 'רל״שון 187', { body: body || '', icon: iconUrl, dir: 'rtl' });
+      if (delayMs > 0) setTimeout(fire, delayMs);
+      else fire();
+      return { ok: true, via: 'window' };
+    } catch (winErr) {
+      return { ok: false, error: (winErr && winErr.message) || 'שגיאה בהצגת התראת מערכת' };
+    }
+  };
+
+  M.triggerNotification = async function (title, body, onClick, opts) {
     const enabled = localStorage.getItem('relashon_notif_enabled') !== 'false';
     if (!enabled) return;
     if (localStorage.getItem('relashon_notif_vibrate') !== 'false' && navigator.vibrate) {
@@ -324,30 +386,14 @@
     }
     if (document.visibilityState === 'visible') {
       M.showLiveAlert(title, body, onClick);
+      // Also push OS notification on mobile if user granted permission and enabled OS-in-foreground
+      const osWhenOpen = localStorage.getItem('relashon_notif_os_open') !== 'false';
+      if ((opts && opts.forceOs) || osWhenOpen) {
+        await M.sendOsNotification(title, body, opts);
+      }
       return;
     }
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const iconUrl = new URL('./icon-192.png', location.href).href;
-    try {
-      const reg = M.swReg || (navigator.serviceWorker && await navigator.serviceWorker.ready);
-      if (reg && reg.showNotification) {
-        try {
-          await reg.showNotification(title, {
-            body: body || '',
-            icon: iconUrl,
-            badge: iconUrl,
-            dir: 'rtl',
-            lang: 'he',
-            tag: 'relashon-' + Date.now()
-          });
-          return;
-        } catch (iosErr) {
-          await reg.showNotification(title, { body: body || '', icon: iconUrl });
-          return;
-        }
-      }
-      new Notification(title, { body: body || '', icon: iconUrl, dir: 'rtl' });
-    } catch (e) {}
+    await M.sendOsNotification(title, body, opts);
   };
 
   // ==================== CONTACTS, REDACTION & RSVP HELPERS ====================
@@ -1612,7 +1658,6 @@
           if (r.waiting) {
             try { r.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
           }
-          try { await r.unregister(); } catch (e) {}
         }
       }
     } catch (e) {}
