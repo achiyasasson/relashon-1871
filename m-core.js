@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.1.0';
+  const APP_VERSION = '18.2.0';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -493,6 +493,64 @@
     } catch (e) {
       return { configured: false };
     }
+  };
+
+  // Admin-only: fetch all site-registered users & their live Push device counts from Firestore
+  M.fetchRegisteredPushUsers = async function () {
+    if (M.state.role !== 'admin') return [];
+    const byEmail = new Map();
+    const ensure = (rawEmail) => {
+      const em = M.normEmail(rawEmail);
+      if (!em || !em.includes('@')) return null;
+      let u = byEmail.get(em);
+      if (!u) {
+        const c = M.findContactForAttendee({ email: em });
+        const prof = M.state.profiles[em] || {};
+        u = {
+          email: em,
+          name: (c ? M.contactFullName(c) : '') || prof.displayName || em.split('@')[0],
+          role: (c && c.role) || (em === M.state.email ? 'רל״ש (מנהל)' : ''),
+          devices: 0,
+          platforms: [],
+          isAdmin: em === M.state.email
+        };
+        byEmail.set(em, u);
+      }
+      return u;
+    };
+
+    // 1. Admin self + approved viewers + user profiles
+    ensure(M.state.email);
+    (M.state.accessRequests || []).forEach(r => {
+      if (r && r.status === 'approved' && r.email) {
+        const u = ensure(r.email);
+        if (u && r.displayName && u.name === u.email.split('@')[0]) u.name = r.displayName;
+      }
+    });
+    Object.keys(M.state.profiles || {}).forEach(em => ensure(em));
+
+    // 2. Live push_tokens collection (exact devices with Push enabled)
+    try {
+      const snap = await db.collection('push_tokens').get();
+      snap.forEach(doc => {
+        const d = doc.data() || {};
+        const u = ensure(d.email);
+        if (u && d.token) {
+          u.devices++;
+          if (d.platform && !u.platforms.includes(d.platform)) u.platforms.push(d.platform);
+        }
+      });
+    } catch (e) {
+      console.warn('fetchRegisteredPushUsers push_tokens read failed:', e);
+    }
+
+    const list = Array.from(byEmail.values()).sort((a, b) => {
+      if (b.devices !== a.devices) return b.devices - a.devices;
+      return a.name.localeCompare(b.name, 'he');
+    });
+    M.state.pushDevicesByEmail = {};
+    list.forEach(u => { M.state.pushDevicesByEmail[u.email] = u.devices; });
+    return list;
   };
 
   M.triggerNotification = async function (title, body, onClick, opts) {
@@ -1603,7 +1661,17 @@
     M.refreshUserHeader();
     showAuthState('app');
     M.startRealtimeListeners();
-    M.switchTab('overview', true);
+    let initTab = 'overview';
+    try {
+      const sp = new URLSearchParams(location.search || '');
+      const tParam = sp.get('tab');
+      const evParam = sp.get('ev');
+      if (evParam) M.state.rsvpEventId = evParam;
+      if (tParam && ['overview', 'calendar', 'rsvp', 'phonebook', 'tasks', 'templates'].includes(tParam)) {
+        if ((tParam !== 'tasks' && tParam !== 'templates') || role === 'admin') initTab = tParam;
+      }
+    } catch (e) {}
+    M.switchTab(initTab, true);
   }
 
   M.signOut = async function () {

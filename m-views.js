@@ -815,7 +815,8 @@
 
             ${isAdmin ? `
               <div class="m-pills">
-                <button type="button" class="m-btn m-btn-amber-soft m-btn-xs" id="mRsvpBulkWa">💬 תזכורת לחסרי מענה (${pend})</button>
+                <button type="button" class="m-btn m-btn-primary m-btn-xs" id="mRsvpPushBtn">🔔 שלח התראה לטלפון</button>
+                <button type="button" class="m-btn m-btn-amber-soft m-btn-xs" id="mRsvpBulkWa">💬 תזכורת WA (${pend})</button>
                 <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mRsvpBriefBtn">📊 דו״ח למח״ט</button>
                 <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mRsvpAddAttBtn">➕ הוסף מוזמן</button>
               </div>
@@ -866,6 +867,7 @@
                       <button type="button" class="m-btn m-btn-xs ${a.status === 'tentative' ? 'm-btn-amber' : 'm-btn-amber-soft'}" data-set-rsvp="tentative" data-att-key="${M.esc(a.key)}">👤 נציג</button>
                       <button type="button" class="m-btn m-btn-xs ${a.status === 'declined' ? 'm-btn-danger' : 'm-btn-danger-soft'}" data-set-rsvp="declined" data-att-key="${M.esc(a.key)}">✗ דחה</button>
                       <button type="button" class="m-btn m-btn-xs m-btn-soft" data-set-rsvp="needsAction" data-att-key="${M.esc(a.key)}">⏳</button>
+                      <button type="button" class="m-btn m-btn-xs m-btn-amber-soft" data-push-att="${M.esc(a.key)}" title="שלח התראת Push לטלפון">🔔</button>
                       ${a.contact && a.contact.phone ? `<button type="button" class="m-btn m-btn-xs m-btn-primary-soft" data-wa-att="${M.esc(a.key)}">💬</button>` : ''}
                       <button type="button" class="m-btn m-btn-xs m-btn-ghost" data-rm-att="${M.esc(a.key)}" title="הסר">🗑️</button>
                     </div>` : ''}
@@ -985,6 +987,10 @@
         if (st === 'declined' || st === 'tentative') M.openDeclineReasonSheet(ev, att, st);
         else M.setRsvpStatus(ev.id, att.emails, st, '');
       }));
+      main.querySelectorAll('[data-push-att]').forEach(b => b.addEventListener('click', () => {
+        const att = atts.find(a => a.key === b.dataset.pushAtt);
+        if (att) M.openRsvpPushSheet(ev, att);
+      }));
       main.querySelectorAll('[data-wa-att]').forEach(b => b.addEventListener('click', () => {
         const att = atts.find(a => a.key === b.dataset.waAtt);
         if (!att || !att.contact || !att.contact.phone) return;
@@ -1001,7 +1007,8 @@
         M.renderCurrentView();
       }));
 
-      // Bulk WA, Commander Brief, Add Attendee, Viewer Request
+      // Targeted Push to Registered Users, Bulk WA, Commander Brief, Add Attendee, Viewer Request
+      on('#mRsvpPushBtn', () => M.openRsvpPushSheet(ev, null));
       on('#mRsvpBulkWa', () => {
         const missing = atts.filter(a => a.status === 'needsAction').map(a => `• ${a.role ? a.role + ' — ' : ''}${a.name}`);
         const msg = `⏰ תזכורת לאישור הגעה:\n*${ev.summary}*\n📅 ${M.formatHeDate(M.getEventDateIso(ev))} | ${M.formatIsoClockIl(ev.start)}\n\nטרם השיבו (${missing.length}):\n${missing.join('\n') || 'כולם השיבו!'}\n\nנא לעדכן את הרל״ש בהקדם 🫡`;
@@ -1135,6 +1142,257 @@
         foot.querySelector('#mDecSave').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, st, inp.value); M.closeSheet(); M.toast('הסטטוס עודכן ✓'); });
       }
     });
+  };
+
+  // Admin Targeted RSVP Push Notification Sheet (to any registered site user!)
+  M.openRsvpPushSheet = async function (ev, focusAtt) {
+    if (M.state.role !== 'admin' || !ev) return;
+    const dIso = M.getEventDateIso(ev);
+    const timeStr = ev.allDay ? 'כל היום' : M.formatIsoClockIl(ev.start);
+    const defaultTitle = `📋 נדרש אישור הגעה: ${ev.summary}`.slice(0, 115);
+    const defaultBody = `📅 ${M.formatHeShort(dIso)} • ${timeStr}${ev.location ? ' • ' + ev.location : ''} — נא לאשר הגעה באתר רל״שון 187 🫡`.slice(0, 230);
+
+    M.openSheet({
+      title: '🔔 שליחת התראת אישור הגעה לטלפון',
+      sub: `${ev.summary} • ${M.formatHeShort(dIso)}`,
+      html: `<div class="m-empty"><div class="m-spinner" style="margin:0 auto 10px"></div><strong>טוען רשימת משתמשים רשומים...</strong></div>`
+    });
+
+    const regUsers = await M.fetchRegisteredPushUsers();
+    const atts = M.unifyAttendees(ev);
+
+    // Map each registered email to its matching meeting attendee (if invited)
+    const attByEmail = new Map();
+    atts.forEach(a => {
+      const candidateEmails = [...(a.emails || [])];
+      if (a.contact) {
+        if (a.contact.email) candidateEmails.push(M.normEmail(a.contact.email));
+        if (a.contact.workEmail) candidateEmails.push(M.normEmail(a.contact.workEmail));
+      }
+      candidateEmails.forEach(em => { if (em && !attByEmail.has(em)) attByEmail.set(em, a); });
+    });
+
+    const focusEmails = new Set();
+    if (focusAtt) {
+      (focusAtt.emails || []).forEach(em => focusEmails.add(M.normEmail(em)));
+      if (focusAtt.contact) {
+        if (focusAtt.contact.email) focusEmails.add(M.normEmail(focusAtt.contact.email));
+        if (focusAtt.contact.workEmail) focusEmails.add(M.normEmail(focusAtt.contact.workEmail));
+      }
+    }
+
+    const invitedUsers = [];
+    const otherUsers = [];
+    let focusMatched = false;
+
+    regUsers.forEach(u => {
+      const att = attByEmail.get(u.email) || null;
+      const isFocus = focusEmails.has(u.email);
+      if (isFocus) focusMatched = true;
+      const item = Object.assign({}, u, { att, isFocus });
+      if (att) invitedUsers.push(item);
+      else otherUsers.push(item);
+    });
+
+    // Pre-select: if focusAtt clicked -> select that person; else -> pending invited users with active Push!
+    const selected = new Set();
+    if (focusAtt && focusMatched) {
+      invitedUsers.concat(otherUsers).forEach(u => { if (u.isFocus) selected.add(u.email); });
+    } else if (!focusAtt) {
+      invitedUsers.forEach(u => {
+        if (u.devices > 0 && u.att && u.att.status === 'needsAction') selected.add(u.email);
+      });
+      if (!selected.size) {
+        invitedUsers.forEach(u => { if (u.devices > 0 && !u.isAdmin) selected.add(u.email); });
+      }
+    }
+
+    let searchQ = '';
+    let titleDraft = defaultTitle;
+    let bodyDraft = defaultBody;
+
+    const statusBadge = (att) => {
+      if (!att) return '';
+      if (att.status === 'accepted') return '<span class="m-tag m-tag-emerald">✓ אישר</span>';
+      if (att.status === 'tentative') return '<span class="m-tag m-tag-amber">👤 נציג</span>';
+      if (att.status === 'declined') return '<span class="m-tag m-tag-red">✗ דחה</span>';
+      return '<span class="m-tag m-tag-gray">⏳ ממתין</span>';
+    };
+
+    const renderUserRow = (u) => `
+      <label class="m-check-row" style="align-items:flex-start;gap:10px;border-color:${selected.has(u.email) ? 'var(--primary)' : 'var(--border)'}">
+        <input type="checkbox" class="m-push-u-chk" value="${M.esc(u.email)}" ${selected.has(u.email) ? 'checked' : ''} style="margin-top:3px" />
+        <div style="flex:1;min-width:0">
+          <div class="m-row-between" style="gap:6px">
+            <strong class="m-truncate" style="font-size:14px">${M.esc(u.name)}</strong>
+            ${u.devices > 0
+              ? `<span class="m-tag m-tag-emerald">🔔 פעיל (${u.devices})</span>`
+              : `<span class="m-tag m-tag-gray">⚪ ללא התראות</span>`}
+          </div>
+          <div class="m-row-wrap" style="margin-top:3px;gap:5px">
+            ${u.role ? `<span class="m-subtle">${M.esc(u.role)}</span>` : ''}
+            ${statusBadge(u.att)}
+            <span class="m-subtle m-dir-ltr" style="font-size:11px">${M.esc(u.email)}</span>
+          </div>
+        </div>
+      </label>`;
+
+    const renderPushSheet = () => {
+      const q = searchQ.trim().toLowerCase();
+      const matchQ = (u) => !q || `${u.name} ${u.role} ${u.email}`.toLowerCase().includes(q);
+      const invFilt = invitedUsers.filter(matchQ);
+      const othFilt = otherUsers.filter(matchQ);
+      const activeSelectedCount = Array.from(selected).filter(em => {
+        const hit = regUsers.find(x => x.email === em);
+        return hit && hit.devices > 0;
+      }).length;
+
+      M.openSheet({
+        title: '🔔 שליחת התראת אישור הגעה',
+        sub: `${ev.summary} • ${M.formatHeShort(dIso)}`,
+        html: `
+          <div class="m-stack">
+            ${focusAtt && !focusMatched ? `
+              <div class="m-card m-card-tight" style="border-color:var(--amber);background:var(--amber-soft);font-size:12.5px">
+                ⚠️ <strong>${M.esc(focusAtt.name)}</strong> לא זוהה כרשום לאתר לפי המייל שלו ביומן — ניתן לבחור אותו למטה אם הוא רשום במייל אחר.
+              </div>` : ''}
+
+            <div class="m-form-stack">
+              <div class="m-field">
+                <label>כותרת ההתראה</label>
+                <input id="mPushTitleInp" maxlength="120" value="${M.esc(titleDraft)}" />
+              </div>
+              <div class="m-field">
+                <label>תוכן ההודעה (לחיצה תפתח ישירות את אישור ההגעה לדיון)</label>
+                <textarea id="mPushBodyInp" rows="2" maxlength="240">${M.esc(bodyDraft)}</textarea>
+              </div>
+            </div>
+
+            <div class="m-search-bar">
+              <span class="m-search-ico">🔍</span>
+              <input id="mPushSearchInp" type="search" placeholder="חפש משתמש רשום לפי שם, תפקיד או מייל..." value="${M.esc(searchQ)}" />
+            </div>
+
+            <div class="m-pills">
+              <button type="button" class="m-pill" id="mPushPickPending">⏳ ממתינים עם התראות</button>
+              <button type="button" class="m-pill" id="mPushPickAllActive">🔔 כל מי שהפעיל התראות</button>
+              <button type="button" class="m-pill" id="mPushPickNone">✕ נקה בחירה</button>
+            </div>
+
+            <div id="mPushStatusMsg" class="m-subtle hidden" style="padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);font-weight:700"></div>
+
+            ${invFilt.length ? `
+              <div class="m-stack-sm">
+                <strong style="font-size:13px">📋 מוזמנים לדיון זה שרשומים לאתר (${invFilt.length})</strong>
+                ${invFilt.map(renderUserRow).join('')}
+              </div>` : ''}
+
+            ${othFilt.length ? `
+              <div class="m-stack-sm">
+                <strong style="font-size:13px">👥 שאר המשתמשים הרשומים לאתר (${othFilt.length})</strong>
+                ${othFilt.map(renderUserRow).join('')}
+              </div>` : ''}
+
+            ${!invFilt.length && !othFilt.length ? `<div class="m-empty"><div class="m-empty-ico">👥</div><strong>לא נמצאו משתמשים רשומים תואמים</strong></div>` : ''}
+          </div>`,
+        footerHtml: `
+          <button type="button" class="m-btn m-btn-primary m-btn-lg m-btn-full" id="mPushSendNowBtn" ${selected.size ? '' : 'disabled'}>
+            🔔 שלח התראה לטלפון (${selected.size}${activeSelectedCount !== selected.size ? ` • ${activeSelectedCount} פעילים` : ''})
+          </button>`,
+        onMount(body, foot) {
+          const tInp = body.querySelector('#mPushTitleInp');
+          const bInp = body.querySelector('#mPushBodyInp');
+          const sInp = body.querySelector('#mPushSearchInp');
+          const sendBtn = foot.querySelector('#mPushSendNowBtn');
+          const statusMsg = body.querySelector('#mPushStatusMsg');
+
+          const syncBtn = () => {
+            const actCnt = Array.from(selected).filter(em => {
+              const hit = regUsers.find(x => x.email === em);
+              return hit && hit.devices > 0;
+            }).length;
+            sendBtn.disabled = selected.size === 0;
+            sendBtn.textContent = `🔔 שלח התראה לטלפון (${selected.size}${actCnt !== selected.size ? ` • ${actCnt} פעילים` : ''})`;
+          };
+
+          tInp.addEventListener('input', () => { titleDraft = tInp.value; });
+          bInp.addEventListener('input', () => { bodyDraft = bInp.value; });
+
+          let _srT = null;
+          sInp.addEventListener('input', () => {
+            searchQ = sInp.value;
+            const sPos = sInp.selectionStart, ePos = sInp.selectionEnd;
+            clearTimeout(_srT);
+            _srT = setTimeout(() => {
+              renderPushSheet();
+              const el = document.getElementById('mPushSearchInp');
+              if (el) { el.focus(); try { el.setSelectionRange(sPos != null ? sPos : el.value.length, ePos != null ? ePos : el.value.length); } catch (e) {} }
+            }, 110);
+          });
+
+          body.querySelectorAll('.m-push-u-chk').forEach(chk => chk.addEventListener('change', () => {
+            if (chk.checked) selected.add(chk.value);
+            else selected.delete(chk.value);
+            const row = chk.closest('.m-check-row');
+            if (row) row.style.borderColor = chk.checked ? 'var(--primary)' : 'var(--border)';
+            syncBtn();
+          }));
+
+          body.querySelector('#mPushPickPending').addEventListener('click', () => {
+            selected.clear();
+            invitedUsers.forEach(u => { if (u.devices > 0 && u.att && u.att.status === 'needsAction') selected.add(u.email); });
+            renderPushSheet();
+          });
+          body.querySelector('#mPushPickAllActive').addEventListener('click', () => {
+            selected.clear();
+            regUsers.forEach(u => { if (u.devices > 0 && !u.isAdmin) selected.add(u.email); });
+            if (!selected.size) regUsers.forEach(u => { if (u.devices > 0) selected.add(u.email); });
+            renderPushSheet();
+          });
+          body.querySelector('#mPushPickNone').addEventListener('click', () => {
+            selected.clear();
+            renderPushSheet();
+          });
+
+          sendBtn.addEventListener('click', async () => {
+            const emails = Array.from(selected);
+            if (!emails.length) return;
+            const cleanTitle = tInp.value.trim();
+            const cleanBody = bInp.value.trim();
+            if (!cleanTitle) { M.toast('נא להזין כותרת להתראה'); return; }
+
+            sendBtn.disabled = true;
+            sendBtn.textContent = '⏳ שולח התראות...';
+            statusMsg.classList.add('hidden');
+
+            const targetUrl = `https://achiyasasson.github.io/relashon-1871/?tab=rsvp&ev=${encodeURIComponent(ev.id)}`;
+            const res = await M.sendCloudPush({
+              target: 'emails',
+              emails,
+              title: cleanTitle,
+              body: cleanBody,
+              url: targetUrl,
+              tag: 'rsvp-nudge-' + String(ev.id || '').slice(0, 20) + '-' + Date.now()
+            });
+
+            if (res && res.status === 'success' && res.sent > 0) {
+              M.closeSheet();
+              M.toast(`✅ התראת אישור הגעה נשלחה ל-${res.sent} מכשיר/ים! 🔔`);
+            } else {
+              sendBtn.disabled = false;
+              syncBtn();
+              statusMsg.textContent = res && res.status === 'success' && res.totalMatched === 0
+                ? '⚠️ לאף אחד מהמשתמשים שנבחרו אין כרגע התראות Push מופעלות בטלפון (עליהם ללחוץ פעם אחת "הפעל התראות" באפליקציה).'
+                : ('✕ ' + ((res && res.error) || 'לא ניתן לשלוח — ודא ששרת ה-Push הוגדר בהגדרות ההתראות'));
+              statusMsg.style.color = 'var(--amber)';
+              statusMsg.classList.remove('hidden');
+            }
+          });
+        }
+      });
+    };
+
+    renderPushSheet();
   };
 
   // Viewer RSVP Change Request Sheet

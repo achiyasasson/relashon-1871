@@ -494,13 +494,24 @@
       });
   }
 
-  // Inject Viewer "בקש שינוי סטטוס" button into active RSVP view & Personal Area schedule!
+  // Inject Viewer "בקש שינוי סטטוס" OR Admin "שלח התראת Push לטלפון" bar into active RSVP card!
   function _injectViewerRsvpTrigger() {
+    var rsvpCard = document.getElementById('rsvpActiveMeetingCard');
     if (window.currentUserRole === 'admin') {
       window.renderAdminRsvpRequestsPanel();
+      if (rsvpCard && typeof selectedRsvpEventId !== 'undefined' && selectedRsvpEventId) {
+        if (!document.getElementById('v16AdminPushRsvpBar')) {
+          var abar = document.createElement('div');
+          abar.id = 'v16AdminPushRsvpBar';
+          abar.className = 'mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap';
+          abar.innerHTML =
+            '<span class="text-xs font-bold text-slate-500 dark:text-slate-400">שלח התראת Push לטלפון (גם כשהאתר סגור) למשתמשים רשומים:</span>' +
+            '<button type="button" onclick="openDesktopRsvpPushModal(selectedRsvpEventId)" class="px-3.5 py-2 rounded-xl bg-gradient-to-l from-indigo-600 to-blue-600 hover:opacity-95 text-white text-xs font-black shadow-md cursor-pointer transition flex items-center gap-1.5">🔔 שלח התראת אישור הגעה לטלפון</button>';
+          rsvpCard.appendChild(abar);
+        }
+      }
       return;
     }
-    var rsvpCard = document.getElementById('rsvpActiveMeetingCard');
     if (rsvpCard && typeof selectedRsvpEventId !== 'undefined' && selectedRsvpEventId) {
       if (!document.getElementById('v16ViewerReqRsvpBtn')) {
         var bar = document.createElement('div');
@@ -1207,12 +1218,279 @@
     }
   };
 
+  /* ==========================================================================
+   * 7. DESKTOP TARGETED RSVP PUSH MODAL (ADMIN -> ANY REGISTERED SITE USER)
+   * ========================================================================== */
+  window.openDesktopRsvpPushModal = function (eventId) {
+    if (window.currentUserRole !== 'admin') return;
+    var evs = typeof getBrigadeEvents === 'function' ? getBrigadeEvents() : [];
+    var ev = evs.find(function (e) { return e && e.id === eventId; });
+    if (!ev) { _toast('בחר דיון תחילה', 'warning'); return; }
+
+    var host = _ensureModalHost();
+    var modal = document.getElementById('v16RsvpPushModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'v16RsvpPushModal';
+      modal.className = 'hidden fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.add('hidden'); });
+      host.appendChild(modal);
+    }
+
+    var dateIso = _dateIsoIl(ev);
+    var timeStr = ev.allDay ? 'כל היום' : (typeof formatIsoClockIl === 'function' ? formatIsoClockIl(ev.start) : '');
+    var defTitle = ('📋 נדרש אישור הגעה: ' + (ev.summary || '')).slice(0, 115);
+    var defBody = ('📅 ' + dateIso + (timeStr ? ' • ' + timeStr : '') + (ev.location ? ' • ' + ev.location : '') + ' — נא לאשר הגעה באתר רל״שון 187 🫡').slice(0, 230);
+
+    modal.innerHTML =
+      '<div class="w-full max-w-xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 text-center shadow-2xl">' +
+        '<div class="text-sm font-black text-slate-700 dark:text-slate-200">⏳ טוען רשימת משתמשים רשומים והתראות פעילות...</div>' +
+      '</div>';
+    modal.classList.remove('hidden');
+
+    var db = _db(), me = _user();
+    var myEmail = me && me.email ? me.email.toLowerCase().trim() : '';
+
+    Promise.all([
+      db.collection('push_tokens').get().catch(function () { return null; }),
+      db.collection('access_requests').where('status', '==', 'approved').get().catch(function () { return null; }),
+      db.collection('user_profiles').get().catch(function () { return null; })
+    ]).then(function (results) {
+      var tokSnap = results[0], accSnap = results[1], profSnap = results[2];
+      var byEmail = {};
+      function ensureUser(rawEm) {
+        var em = String(rawEm || '').toLowerCase().trim();
+        if (!em || em.indexOf('@') === -1) return null;
+        if (!byEmail[em]) {
+          var c = typeof findContactForAttendee === 'function' ? findContactForAttendee(em, '') : null;
+          byEmail[em] = {
+            email: em,
+            name: (c ? ((c.firstName || '') + ' ' + (c.lastName || '')).trim() : '') || em.split('@')[0],
+            role: (c && c.role) || (em === myEmail ? 'רל״ש (מנהל)' : ''),
+            devices: 0,
+            isAdmin: em === myEmail
+          };
+        }
+        return byEmail[em];
+      }
+      if (myEmail) ensureUser(myEmail);
+      if (accSnap) accSnap.forEach(function (d) {
+        var x = d.data() || {};
+        var u = ensureUser(x.email || d.id);
+        if (u && x.displayName && u.name === u.email.split('@')[0]) u.name = x.displayName;
+      });
+      if (profSnap) profSnap.forEach(function (d) {
+        var x = d.data() || {};
+        var u = ensureUser(x.email || d.id);
+        if (u && x.displayName && u.name === u.email.split('@')[0]) u.name = x.displayName;
+      });
+      if (tokSnap) tokSnap.forEach(function (d) {
+        var x = d.data() || {};
+        var u = ensureUser(x.email);
+        if (u && x.token) u.devices++;
+      });
+
+      var regUsers = Object.keys(byEmail).map(function (k) { return byEmail[k]; }).sort(function (a, b) {
+        if (b.devices !== a.devices) return b.devices - a.devices;
+        return a.name.localeCompare(b.name, 'he');
+      });
+
+      // Match meeting attendees
+      var attByEmail = {};
+      var overrides = {};
+      try { overrides = JSON.parse(localStorage.getItem('relashon_rsvp_overrides') || '{}'); } catch (e) {}
+      var evOv = overrides[ev.id] || {};
+      (ev.attendees || []).forEach(function (a) {
+        var em = String(a.email || '').toLowerCase().trim();
+        if (!em) return;
+        var st = (evOv[em] && evOv[em].status) || a.responseStatus || a.status || 'needsAction';
+        attByEmail[em] = { status: st };
+        var c = typeof findContactForAttendee === 'function' ? findContactForAttendee(em, a.displayName || '') : null;
+        if (c) {
+          if (c.email) attByEmail[c.email.toLowerCase().trim()] = { status: st };
+          if (c.workEmail) attByEmail[c.workEmail.toLowerCase().trim()] = { status: st };
+        }
+      });
+
+      var invited = [], others = [];
+      var selected = {};
+      regUsers.forEach(function (u) {
+        var att = attByEmail[u.email] || null;
+        var item = Object.assign({}, u, { att: att });
+        if (att) {
+          invited.push(item);
+          if (item.devices > 0 && att.status === 'needsAction') selected[u.email] = true;
+        } else {
+          others.push(item);
+        }
+      });
+
+      function stPill(att) {
+        if (!att) return '';
+        if (att.status === 'accepted') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">✓ אישר</span>';
+        if (att.status === 'tentative') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">👤 נציג</span>';
+        if (att.status === 'declined') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">✗ דחה</span>';
+        return '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">⏳ ממתין</span>';
+      }
+
+      function buildRows(list, q) {
+        var ql = (q || '').trim().toLowerCase();
+        return list.filter(function (u) {
+          return !ql || (u.name + ' ' + u.role + ' ' + u.email).toLowerCase().indexOf(ql) !== -1;
+        }).map(function (u) {
+          var checked = !!selected[u.email];
+          return '<label class="flex items-start gap-2.5 p-2.5 rounded-2xl border ' + (checked ? 'border-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/30' : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50') + ' cursor-pointer transition">' +
+            '<input type="checkbox" class="v16-push-chk mt-1 w-4 h-4 accent-indigo-600" value="' + _esc(u.email) + '"' + (checked ? ' checked' : '') + '>' +
+            '<div class="flex-1 min-w-0">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<span class="font-black text-xs text-slate-900 dark:text-white truncate">' + _esc(u.name) + (u.role ? ' <span class="font-semibold text-slate-500 dark:text-slate-400">(' + _esc(u.role) + ')</span>' : '') + '</span>' +
+                (u.devices > 0
+                  ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0">🔔 פעיל (' + u.devices + ')</span>'
+                  : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300 shrink-0">⚪ ללא התראות</span>') +
+              '</div>' +
+              '<div class="flex items-center gap-2 flex-wrap mt-1">' +
+                stPill(u.att) +
+                '<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">' + _esc(u.email) + '</span>' +
+              '</div>' +
+            '</div>' +
+          '</label>';
+        }).join('');
+      }
+
+      modal.innerHTML =
+        '<div class="w-full max-w-xl max-h-[88vh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border border-indigo-300/70 dark:border-indigo-700/60 shadow-2xl overflow-hidden text-right">' +
+          '<div class="px-5 py-4 bg-gradient-to-l from-indigo-600 to-blue-600 text-white flex items-center justify-between">' +
+            '<div class="min-w-0">' +
+              '<h3 class="font-display font-black text-base truncate">🔔 שליחת התראת אישור הגעה לטלפון</h3>' +
+              '<p class="text-xs text-indigo-100 truncate">' + _esc(ev.summary || '') + ' • ' + _esc(dateIso) + '</p>' +
+            '</div>' +
+            '<button type="button" id="v16PushCloseX" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center font-black cursor-pointer">✕</button>' +
+          '</div>' +
+          '<div class="p-4 space-y-3 overflow-y-auto flex-1">' +
+            '<div class="grid grid-cols-1 gap-2">' +
+              '<div><label class="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">כותרת ההתראה</label><input id="v16PushTitle" maxlength="120" value="' + _esc(defTitle) + '" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"></div>' +
+              '<div><label class="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">תוכן ההודעה</label><textarea id="v16PushBody" rows="2" maxlength="240" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white">' + _esc(defBody) + '</textarea></div>' +
+            '</div>' +
+            '<input id="v16PushSearch" type="search" placeholder="🔍 חפש משתמש רשום לפי שם, תפקיד או מייל..." class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white">' +
+            '<div class="flex items-center gap-1.5 flex-wrap">' +
+              '<button type="button" id="v16PushPickPend" class="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-[11px] font-black cursor-pointer">⏳ ממתינים עם התראות</button>' +
+              '<button type="button" id="v16PushPickAll" class="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 text-[11px] font-black cursor-pointer">🔔 כל מי שהפעיל התראות</button>' +
+              '<button type="button" id="v16PushPickNone" class="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-bold cursor-pointer">✕ נקה</button>' +
+            '</div>' +
+            '<div id="v16PushMsg" class="hidden p-2.5 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-300/60"></div>' +
+            '<div id="v16PushListHost" class="space-y-3"></div>' +
+          '</div>' +
+          '<div class="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex items-center justify-between gap-2">' +
+            '<button type="button" id="v16PushCancel" class="px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer">ביטול</button>' +
+            '<button type="button" id="v16PushSend" class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer transition">🔔 שלח התראה לטלפון</button>' +
+          '</div>' +
+        '</div>';
+
+      var listHost = document.getElementById('v16PushListHost');
+      var sendBtn = document.getElementById('v16PushSend');
+      var searchInp = document.getElementById('v16PushSearch');
+      var msgBox = document.getElementById('v16PushMsg');
+
+      function updateBtn() {
+        var keys = Object.keys(selected).filter(function (k) { return selected[k]; });
+        var act = keys.filter(function (k) { return byEmail[k] && byEmail[k].devices > 0; }).length;
+        sendBtn.disabled = keys.length === 0;
+        sendBtn.textContent = '🔔 שלח התראה לטלפון (' + keys.length + (act !== keys.length ? ' • ' + act + ' פעילים' : '') + ')';
+      }
+
+      function renderLists() {
+        var q = searchInp.value || '';
+        var invH = buildRows(invited, q);
+        var othH = buildRows(others, q);
+        listHost.innerHTML =
+          (invH ? '<div class="space-y-1.5"><div class="text-[11px] font-black text-indigo-700 dark:text-indigo-300">📋 מוזמנים לדיון זה שרשומים לאתר</div>' + invH + '</div>' : '') +
+          (othH ? '<div class="space-y-1.5"><div class="text-[11px] font-black text-slate-600 dark:text-slate-300">👥 שאר המשתמשים הרשומים לאתר</div>' + othH + '</div>' : '') +
+          (!invH && !othH ? '<div class="text-center py-6 text-xs text-slate-500">לא נמצאו משתמשים רשומים תואמים</div>' : '');
+        listHost.querySelectorAll('.v16-push-chk').forEach(function (chk) {
+          chk.addEventListener('change', function () {
+            if (chk.checked) selected[chk.value] = true;
+            else delete selected[chk.value];
+            updateBtn();
+          });
+        });
+        updateBtn();
+      }
+
+      document.getElementById('v16PushCloseX').onclick = function () { modal.classList.add('hidden'); };
+      document.getElementById('v16PushCancel').onclick = function () { modal.classList.add('hidden'); };
+      searchInp.addEventListener('input', renderLists);
+      document.getElementById('v16PushPickPend').onclick = function () {
+        selected = {};
+        invited.forEach(function (u) { if (u.devices > 0 && u.att && u.att.status === 'needsAction') selected[u.email] = true; });
+        renderLists();
+      };
+      document.getElementById('v16PushPickAll').onclick = function () {
+        selected = {};
+        regUsers.forEach(function (u) { if (u.devices > 0 && !u.isAdmin) selected[u.email] = true; });
+        if (!Object.keys(selected).length) regUsers.forEach(function (u) { if (u.devices > 0) selected[u.email] = true; });
+        renderLists();
+      };
+      document.getElementById('v16PushPickNone').onclick = function () { selected = {}; renderLists(); };
+
+      sendBtn.onclick = function () {
+        var emails = Object.keys(selected).filter(function (k) { return selected[k]; });
+        if (!emails.length) return;
+        var ttl = (document.getElementById('v16PushTitle').value || '').trim();
+        var bd = (document.getElementById('v16PushBody').value || '').trim();
+        if (!ttl) { _toast('נא להזין כותרת', 'warning'); return; }
+        sendBtn.disabled = true;
+        sendBtn.textContent = '⏳ שולח התראות...';
+        msgBox.classList.add('hidden');
+
+        window.relashonSendCloudPush({
+          target: 'emails',
+          emails: emails,
+          title: ttl,
+          body: bd,
+          url: 'https://achiyasasson.github.io/relashon-1871/?tab=rsvp&ev=' + encodeURIComponent(ev.id),
+          tag: 'rsvp-nudge-' + String(ev.id || '').slice(0, 20) + '-' + Date.now()
+        }).then(function (res) {
+          if (res && res.status === 'success' && res.sent > 0) {
+            modal.classList.add('hidden');
+            _toast('✅ התראת אישור הגעה נשלחה ל-' + res.sent + ' מכשיר/ים! 🔔', 'success');
+          } else {
+            updateBtn();
+            msgBox.textContent = (res && res.status === 'success' && res.totalMatched === 0)
+              ? '⚠️ לאף אחד מהמשתמשים שנבחרו אין כרגע התראות Push מופעלות בטלפון.'
+              : ('✕ ' + ((res && res.error) || 'לא ניתן לשלוח — ודא ששרת ה-Push הוגדר'));
+            msgBox.classList.remove('hidden');
+          }
+        });
+      };
+
+      renderLists();
+    });
+  };
+
+  function _applyDeepLinkParams() {
+    try {
+      var sp = new URLSearchParams(location.search || '');
+      var tab = sp.get('tab');
+      var evId = sp.get('ev');
+      if (evId && typeof selectedRsvpEventId !== 'undefined') selectedRsvpEventId = evId;
+      if (tab === 'rsvp' && typeof switchTab === 'function') {
+        switchTab('rsvp');
+        if (evId && typeof selectRsvpEvent === 'function') setTimeout(function () { selectRsvpEvent(evId); }, 180);
+      }
+    } catch (e) {}
+  }
+
   // Bootstrap once DOM & Auth settle
   function _bootstrapV16() {
     _updateOfflineBanner();
     _injectHeaderControls();
     if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
-    if (window.currentUserRole) window.relashonRegisterDesktopFcm();
+    if (window.currentUserRole) {
+      window.relashonRegisterDesktopFcm();
+      _applyDeepLinkParams();
+    }
   }
 
   if (document.readyState === 'loading') {
@@ -1227,6 +1505,7 @@
       _injectHeaderControls();
       if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
       window.relashonRegisterDesktopFcm();
+      _applyDeepLinkParams();
       clearInterval(_roleCheck);
     }
   }, 1000);
