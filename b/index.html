@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>🎂 מזל טוב! • חטיבת יהונתן 187</title>
+  <meta name="description" content="ברכת יום הולדת חגיגית מחטיבת יהונתן 187 🎂🎈" />
+  <meta property="og:title" content="🎂 מזל טוב מחטיבת יהונתן 187!" />
+  <meta property="og:description" content="פתחנו לך כרטיס ברכה חגיגי עם בלונים וזיקוקים 🎈🎉" />
+  <meta property="og:image" content="https://achiyasasson.github.io/relashon-1871/icon-512.png" />
+  <meta name="theme-color" content="#1e1b4b" />
+  <link rel="icon" type="image/png" href="../icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; min-height: 100dvh; overflow: hidden;
+      font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at 50% 18%, #581c87 0%, #1e1b4b 48%, #070b1a 100%);
+      color: #fff; display: flex; align-items: center; justify-content: center;
+      padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    canvas#fxCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    .balloons { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+    .balloon {
+      position: absolute; bottom: -105px; width: 48px; height: 60px;
+      border-radius: 50% 50% 48% 48% / 55% 55% 45% 45%; opacity: 0.92;
+      box-shadow: inset -8px -10px 14px rgba(0, 0, 0, 0.24), inset 7px 9px 12px rgba(255, 255, 255, 0.36);
+      animation: floatUp var(--dur, 7.2s) ease-in infinite; animation-delay: var(--delay, 0s);
+    }
+    .balloon::after { content: ''; position: absolute; top: 59px; left: 50%; width: 1.5px; height: 52px; background: rgba(255, 255, 255, 0.45); }
+    @keyframes floatUp {
+      0% { transform: translateY(0) rotate(-5deg); opacity: 0; }
+      12% { opacity: 0.92; }
+      50% { transform: translateY(-56dvh) rotate(5deg); }
+      90% { opacity: 0.85; }
+      100% { transform: translateY(-120dvh) rotate(-4deg); opacity: 0; }
+    }
+    .card {
+      position: relative; z-index: 3; width: 100%; max-width: 410px;
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(244, 114, 182, 0.55); border-radius: 28px;
+      padding: 28px 22px 24px; text-align: center;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62), 0 0 42px rgba(236, 72, 153, 0.28);
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      animation: cardPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes cardPop { 0% { opacity: 0; transform: scale(0.92) translateY(14px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+    .crest-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+    .crest { width: 78px; height: 78px; border-radius: 20px; object-fit: cover; border: 2.5px solid rgba(251, 191, 36, 0.72); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
+    .crest-cake { position: absolute; bottom: -8px; left: -10px; font-size: 30px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5)); }
+    .brigade-pill { padding: 4px 14px; border-radius: 999px; background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.45); color: #fde68a; font-size: 12.5px; font-weight: 700; }
+    h1 { margin: 4px 0 0; font-size: 27px; font-weight: 800; background: linear-gradient(135deg, #fbcfe8, #fde68a, #c4b5fd); -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.2; }
+    .person-name { margin: 0; font-size: 24px; font-weight: 800; color: #ffffff; word-break: break-word; }
+    .wish-box { width: 100%; padding: 14px 16px; border-radius: 18px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 15px; line-height: 1.55; color: #f1f5f9; }
+    .burst-btn { margin-top: 6px; width: 100%; min-height: 48px; border: 0; border-radius: 16px; background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; font-family: inherit; font-size: 15.5px; font-weight: 800; cursor: pointer; box-shadow: 0 10px 26px rgba(236, 72, 153, 0.36); transition: transform 0.12s; }
+    .burst-btn:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+  <canvas id="fxCanvas"></canvas>
+  <div class="balloons" id="balloonsLayer"></div>
+
+  <main class="card">
+    <div class="crest-wrap">
+      <img src="../icon-192.png" alt="סמל חטיבת יהונתן 187" class="crest" />
+      <span class="crest-cake" aria-hidden="true">🎂</span>
+    </div>
+    <div class="brigade-pill">🛡️ חטיבת יהונתן 187</div>
+    <h1>מזל טוב ענק! 🎉</h1>
+    <h2 class="person-name" id="bdayPersonName"></h2>
+    <div class="wish-box">
+      מאחלים לך יום הולדת שמח במיוחד, בריאות איתנה, אושר, נחת והצלחה רבה בכל מעשה ידיך! 🫡🎈
+    </div>
+    <button type="button" class="burst-btn" id="moreFxBtn">🎆 שגר עוד זיקוקים!</button>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+      function b64UrlToBytes(s) {
+        var b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var bin = atob(b64);
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return arr;
+      }
+      function decodeShortName(code) {
+        if (!code) return '';
+        try {
+          if (code.charAt(0) === '~') {
+            return new TextDecoder().decode(b64UrlToBytes(code.slice(1)));
+          }
+          var bytes = b64UrlToBytes(code);
+          var bits = '';
+          for (var i = 0; i < bytes.length; i++) bits += bytes[i].toString(2).padStart(8, '0');
+          var out = '';
+          for (var j = 0; j + 5 <= bits.length; j += 5) {
+            var v = parseInt(bits.slice(j, j + 5), 2);
+            if (v === 0) break;
+            if (v >= 1 && v <= 27) out += String.fromCharCode(0x05D0 + v - 1);
+            else if (v === 28) out += ' ';
+            else if (v === 29) out += "'";
+            else if (v === 30) out += '"';
+            else if (v === 31) out += '-';
+          }
+          return out;
+        } catch (e) { return ''; }
+      }
+
+      var params = new URLSearchParams(location.search);
+      var rawName = params.get('k') ? decodeShortName(params.get('k')) : (params.get('n') || '');
+      var cleanName = String(rawName)
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/מ\.?\s*א\.?\s*[:\-]?\s*\d+/g, ' ')
+        .replace(/\+?\d[\d\s\-]{4,}/g, ' ')
+        .replace(/יום הולדת|יומולדת|מזל טוב|birthday/gi, ' ')
+        .replace(/[🎂🎉🎈🥳🎁]/g, ' ')
+        .replace(/^[\s\-–—:,|]+|[\s\-–—:,|]+$/g, '')
+        .replace(/^ל(?:־|-|\s)+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      var nameEl = document.getElementById('bdayPersonName');
+      if (cleanName) {
+        nameEl.textContent = cleanName;
+        document.title = '🎂 מזל טוב ' + cleanName + '! • חטיבת יהונתן 187';
+      } else {
+        nameEl.style.display = 'none';
+      }
+
+      var colors = ['#ec4899', '#f59e0b', '#3b82f6', '#10b981', '#a855f7', '#ef4444', '#06b6d4', '#eab308'];
+      var bLayer = document.getElementById('balloonsLayer');
+      for (var i = 0; i < 14; i++) {
+        var b = document.createElement('div');
+        b.className = 'balloon';
+        b.style.left = (4 + ((i * 7.3) % 89)) + '%';
+        b.style.background = colors[i % colors.length];
+        b.style.setProperty('--dur', (5.4 + (i % 4) * 1.15).toFixed(1) + 's');
+        b.style.setProperty('--delay', '-' + ((i * 0.52) % 5).toFixed(2) + 's');
+        bLayer.appendChild(b);
+      }
+
+      var canvas = document.getElementById('fxCanvas');
+      var ctx = canvas.getContext('2d');
+      function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+      resize();
+      window.addEventListener('resize', resize);
+
+      var particles = [];
+      function spawnBurst(x, y, count) {
+        var cx = typeof x === 'number' ? x : (Math.random() * canvas.width * 0.8 + canvas.width * 0.1);
+        var cy = typeof y === 'number' ? y : (Math.random() * canvas.height * 0.45 + canvas.height * 0.08);
+        var col = colors[Math.floor(Math.random() * colors.length)];
+        var n = count || 34;
+        for (var k = 0; k < n; k++) {
+          var ang = (Math.PI * 2 * k) / n + Math.random() * 0.2;
+          var spd = 1.6 + Math.random() * 4.2;
+          particles.push({ x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 1, col: k % 4 === 0 ? '#fde68a' : col, r: 2 + Math.random() * 2.8, rect: k % 3 === 0 });
+        }
+      }
+
+      function celebrateSalvo() {
+        spawnBurst(canvas.width * 0.25, canvas.height * 0.24, 34);
+        setTimeout(function () { spawnBurst(canvas.width * 0.75, canvas.height * 0.22, 34); }, 180);
+        setTimeout(function () { spawnBurst(canvas.width * 0.5, canvas.height * 0.16, 40); }, 360);
+      }
+
+      celebrateSalvo();
+      document.getElementById('moreFxBtn').addEventListener('click', celebrateSalvo);
+      document.addEventListener('pointerdown', function (e) {
+        if (e.target && e.target.id === 'moreFxBtn') return;
+        spawnBurst(e.clientX, e.clientY, 26);
+      });
+
+      var tick = 0;
+      function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (++tick % 44 === 0) spawnBurst();
+        for (var i = particles.length - 1; i >= 0; i--) {
+          var p = particles[i];
+          p.x += p.vx; p.y += p.vy; p.vy += 0.055; p.life -= 0.015;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          ctx.globalAlpha = p.life; ctx.fillStyle = p.col;
+          if (p.rect) ctx.fillRect(p.x, p.y, p.r * 2.2, p.r * 1.4);
+          else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
+        }
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '17.5.0';
+  const APP_VERSION = '17.5.1';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
     authDomain: 'relashon-187.firebaseapp.com',
@@ -665,11 +665,41 @@
       .trim();
   };
 
-  M.buildBirthdayShareUrl = function (cleanName, dateIso) {
-    const u = new URL('./birthday.html', location.href);
-    if (cleanName) u.searchParams.set('n', cleanName);
-    if (dateIso) u.searchParams.set('d', dateIso);
-    return u.href;
+  M.encodeShortBdayName = function (name) {
+    const s = String(name || '').trim();
+    if (!s) return '';
+    const toB64Url = bytes => {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    let bits = '';
+    let allCompact = true;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      const code = ch.charCodeAt(0);
+      let v = 0;
+      if (code >= 0x05D0 && code <= 0x05EA) v = code - 0x05D0 + 1;
+      else if (ch === ' ') v = 28;
+      else if (ch === "'" || ch === '׳') v = 29;
+      else if (ch === '"' || ch === '״') v = 30;
+      else if (ch === '-' || ch === '–') v = 31;
+      else { allCompact = false; break; }
+      bits += v.toString(2).padStart(5, '0');
+    }
+    if (allCompact) {
+      while (bits.length % 8 !== 0) bits += '0';
+      const bytes = new Uint8Array(bits.length / 8);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+      return toB64Url(bytes);
+    }
+    return '~' + toB64Url(new TextEncoder().encode(s));
+  };
+
+  M.buildBirthdayShareUrl = function (cleanName) {
+    const base = new URL('./b/', location.href).href;
+    const k = M.encodeShortBdayName(cleanName);
+    return k ? `${base}?k=${k}` : base;
   };
 
   M.CAT_LABELS = {
