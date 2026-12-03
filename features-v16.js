@@ -218,6 +218,10 @@
         '</div>' +
         '<form onsubmit="submitRsvpChangeRequest(event)" class="p-5 space-y-4">' +
           '<div>' +
+            '<label for="rsvpReqTargetSelect" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">עבור איזה משתתף הבקשה?</label>' +
+            '<select id="rsvpReqTargetSelect" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/40"></select>' +
+          '</div>' +
+          '<div>' +
             '<div class="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">בחר את הסטטוס המבוקש:</div>' +
             '<div class="grid grid-cols-3 gap-2" id="rsvpReqStatusBtns">' +
               '<button type="button" data-st="accepted" onclick="selectRsvpReqStatus(\'accepted\')" class="py-2.5 px-2 rounded-xl border text-xs font-black cursor-pointer transition">✓ מגיע</button>' +
@@ -262,11 +266,40 @@
     if (typeof getBrigadeEvents === 'function') {
       ev = getBrigadeEvents().find(function (x) { return x.id === eventId; });
     }
+    var targetList = [];
+    if (ev && Array.isArray(ev.attendees)) {
+      var seen = {};
+      ev.attendees.forEach(function (a) {
+        if (!a) return;
+        var em = String(a.email || '').toLowerCase().trim();
+        if (em && em.indexOf('187brigade') !== -1) return;
+        var c = typeof findContactForAttendee === 'function' ? findContactForAttendee(em, a.displayName || a.name || '') : null;
+        var nm = (c ? ((c.firstName || '') + ' ' + (c.lastName || '')).trim() : '') || a.displayName || a.name || em;
+        var rl = (c && c.role) || '';
+        var key = em || ('nm:' + nm.toLowerCase());
+        if (!nm || seen[key]) return;
+        seen[key] = true;
+        targetList.push({ email: em, name: nm, role: rl });
+      });
+    }
     _rsvpReqCtx = {
       eventId: eventId || (ev && ev.id) || '',
       eventTitle: eventTitle || (ev && ev.summary) || 'אירוע חטיבתי',
-      eventStart: eventStart || (ev && ev.start) || ''
+      eventStart: eventStart || (ev && ev.start) || '',
+      targets: targetList
     };
+    var sel = document.getElementById('rsvpReqTargetSelect');
+    if (sel) {
+      var u = _user();
+      var myEm = u && u.email ? u.email.toLowerCase().trim() : '';
+      var opts = '<option value="__self__">👤 אני (' + _esc((u && u.displayName) || myEm || 'עצמי') + ')</option>';
+      targetList.forEach(function (t, i) {
+        opts += '<option value="' + i + '">' + _esc(t.name) + (t.role ? ' — ' + _esc(t.role) : '') + '</option>';
+      });
+      sel.innerHTML = opts;
+      var selfIdx = targetList.findIndex(function (t) { return t.email && t.email === myEm; });
+      if (selfIdx >= 0) sel.value = String(selfIdx);
+    }
     var lbl = document.getElementById('rsvpReqEventLabel');
     if (lbl) lbl.textContent = _rsvpReqCtx.eventTitle + (_rsvpReqCtx.eventStart ? ' • ' + String(_rsvpReqCtx.eventStart).split('T')[0] : '');
     var inp = document.getElementById('rsvpReqReasonInput');
@@ -308,9 +341,12 @@
     if (btn) btn.disabled = true;
 
     var reqEventTitle = String(_rsvpReqCtx.eventTitle || '').slice(0, 120);
+    var reqEventId = String(_rsvpReqCtx.eventId || '').slice(0, 200);
     var reqStatusCopy = _rsvpReqStatus;
-    db.collection('rsvp_change_requests').add({
-      eventId: String(_rsvpReqCtx.eventId).slice(0, 200),
+    var selEl = document.getElementById('rsvpReqTargetSelect');
+    var pickedTarget = (selEl && selEl.value !== '__self__' && _rsvpReqCtx.targets) ? _rsvpReqCtx.targets[Number(selEl.value)] : null;
+    var payload = {
+      eventId: reqEventId,
       eventTitle: String(_rsvpReqCtx.eventTitle).slice(0, 200),
       eventStart: String(_rsvpReqCtx.eventStart || '').slice(0, 60),
       requesterEmail: emailLow,
@@ -320,15 +356,23 @@
       reason: reason,
       status: 'pending',
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    }).then(function () {
+    };
+    if (pickedTarget) {
+      payload.targetEmail = (pickedTarget.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pickedTarget.email)) ? pickedTarget.email : '';
+      if (pickedTarget.name) payload.targetName = String(pickedTarget.name).slice(0, 120);
+      if (pickedTarget.role) payload.targetRole = String(pickedTarget.role).slice(0, 120);
+    }
+    db.collection('rsvp_change_requests').add(payload).then(function () {
       if (btn) btn.disabled = false;
       window.closeRsvpChangeRequestModal();
       _toast('✅ בקשת השינוי נשלחה לרל״ש 187! תקבל עדכון לאחר האישור.', 'success');
       if (typeof window.relashonSendCloudPush === 'function') {
+        var forTxt = payload.targetName && payload.targetName !== payload.requesterName ? (' עבור ' + payload.targetName) : '';
         window.relashonSendCloudPush({
           target: 'admin',
-          title: '📋 בקשת שינוי הגעה — ' + reqName,
+          title: '📋 בקשת שינוי הגעה — ' + reqName + forTxt,
           body: _statusHe(reqStatusCopy) + ' • ' + reqEventTitle + (reason ? ' — ' + reason.slice(0, 90) : ''),
+          url: 'https://achiyasasson.github.io/relashon-1871/?tab=rsvp&ev=' + encodeURIComponent(reqEventId),
           tag: 'rsvp-req'
         });
       }
@@ -381,6 +425,7 @@
             '<div class="min-w-0 space-y-1">' +
               '<div class="flex items-center gap-2 flex-wrap">' +
                 '<span class="font-black text-xs text-slate-900 dark:text-white">👤 ' + who + '</span>' +
+                (req.targetName && req.targetName !== req.requesterName ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200">🎯 עבור: ' + _esc(req.targetName) + (req.targetRole ? ' (' + _esc(req.targetRole) + ')' : '') + '</span>' : '') +
                 '<span class="px-2 py-0.5 rounded-full text-[10px] font-black ' + badgeCls + '">' + _statusHe(req.requestedStatus) + '</span>' +
               '</div>' +
               '<div class="text-xs font-bold text-indigo-700 dark:text-indigo-300 truncate">📅 ' + _esc(req.eventTitle || '') + (req.eventStart ? ' • ' + _esc(String(req.eventStart).split('T')[0]) : '') + '</div>' +
@@ -402,22 +447,43 @@
     if (!db || !req) return;
 
     if (approve) {
-      var emails = [req.requesterEmail];
+      var hasTarget = Boolean((req.targetEmail && String(req.targetEmail).trim()) || (req.targetName && String(req.targetName).trim()));
+      var pEmail = String(hasTarget ? (req.targetEmail || '') : (req.requesterEmail || '')).toLowerCase().trim();
+      var pName = (hasTarget && req.targetName) ? req.targetName : req.requesterName;
+      var pRole = (hasTarget && req.targetRole) ? req.targetRole : (req.requesterRole || '');
+      var emails = [];
+      if (pEmail) emails.push(pEmail);
       if (typeof findContactForAttendee === 'function') {
-        var c = findContactForAttendee(req.requesterEmail, req.requesterName);
+        var c = findContactForAttendee(pEmail, pName);
         if (c) {
           if (c.email && emails.indexOf(c.email.toLowerCase()) === -1) emails.push(c.email.toLowerCase());
           if (c.workEmail && emails.indexOf(c.workEmail.toLowerCase()) === -1) emails.push(c.workEmail.toLowerCase());
+        }
+      }
+      if (typeof getBrigadeEvents === 'function') {
+        var evObj = getBrigadeEvents().find(function (x) { return x && x.id === req.eventId; });
+        if (evObj && Array.isArray(evObj.attendees)) {
+          var nLow = String(pName || '').trim().toLowerCase();
+          var rLow = String(pRole || '').trim().toLowerCase();
+          evObj.attendees.forEach(function (a) {
+            var aEm = String(a.email || '').toLowerCase().trim();
+            var aNm = String(a.displayName || a.name || '').trim().toLowerCase();
+            if (aEm && ((nLow && aNm === nLow) || (rLow && aNm.indexOf(rLow) !== -1))) {
+              if (emails.indexOf(aEm) === -1) emails.push(aEm);
+            }
+          });
         }
       }
       var targetStatus = req.requestedStatus === 'tentative' ? 'declined' : req.requestedStatus;
       var noteText = req.requestedStatus === 'tentative'
         ? (req.reason ? 'נציג: ' + req.reason : 'שולח נציג')
         : (req.reason || '');
-      if (typeof window.__origChangeAttendeeStatus === 'function') {
-        window.__origChangeAttendeeStatus(req.eventId, emails, targetStatus, noteText);
-      } else if (typeof changeAttendeeStatus === 'function') {
-        changeAttendeeStatus(req.eventId, emails, targetStatus, noteText);
+      if (emails.length) {
+        if (typeof window.__origChangeAttendeeStatus === 'function') {
+          window.__origChangeAttendeeStatus(req.eventId, emails, targetStatus, noteText);
+        } else if (typeof changeAttendeeStatus === 'function') {
+          changeAttendeeStatus(req.eventId, emails, targetStatus, noteText);
+        }
       }
     }
 
@@ -518,7 +584,7 @@
         bar.id = 'v16ViewerReqRsvpBtn';
         bar.className = 'mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap';
         bar.innerHTML =
-          '<span class="text-xs font-bold text-slate-500 dark:text-slate-400">רוצה לעדכן את סטטוס ההגעה שלך לדיון זה?</span>' +
+          '<span class="text-xs font-bold text-slate-500 dark:text-slate-400">רוצה לעדכן סטטוס הגעה שלך או של משתתף אחר בדיון זה?</span>' +
           '<button type="button" onclick="openRsvpChangeRequestModal(selectedRsvpEventId)" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm cursor-pointer transition flex items-center gap-1.5">📋 בקש שינוי סטטוס מהרל״ש</button>';
         rsvpCard.appendChild(bar);
       }

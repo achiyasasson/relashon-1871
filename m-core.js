@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.2.0';
+  const APP_VERSION = '18.3.0';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -439,6 +439,7 @@
 
       M.state.fcmToken = fcmToken;
       try { localStorage.setItem('relashon_fcm_registered', '1'); } catch (e) {}
+      if (typeof M.updateNotifBellDot === 'function') M.updateNotifBellDot();
 
       // Listen for foreground FCM messages once (skip if Firestore already displayed an alert in last 3s)
       if (!M._fcmOnMessageBound) {
@@ -828,7 +829,7 @@
     M.renderCurrentView();
   };
 
-  M.submitRsvpChangeRequest = async function (ev, requestedStatus, reason) {
+  M.submitRsvpChangeRequest = async function (ev, requestedStatus, reason, targetAtt) {
     if (!M.state.email || !ev) return;
     const myContact = M.findMyContact();
     const doc = {
@@ -843,13 +844,24 @@
       status: 'pending',
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     };
+    if (targetAtt) {
+      const tEmail = M.normEmail((targetAtt.emails && targetAtt.emails[0]) || (targetAtt.contact && (targetAtt.contact.email || targetAtt.contact.workEmail)) || '');
+      const tName = String(targetAtt.name || (targetAtt.contact ? M.contactFullName(targetAtt.contact) : '') || '').trim().slice(0, 120);
+      const tRole = String(targetAtt.role || (targetAtt.contact && targetAtt.contact.role) || '').trim().slice(0, 120);
+      if (tEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tEmail)) doc.targetEmail = tEmail;
+      else doc.targetEmail = '';
+      if (tName) doc.targetName = tName;
+      if (tRole) doc.targetRole = tRole;
+    }
     await db.collection('rsvp_change_requests').add(doc);
     M.toast('בקשת שינוי הסטטוס נשלחה לרל״ש ✓');
     const stTxt = requestedStatus === 'accepted' ? 'מגיע' : requestedStatus === 'tentative' ? 'שולח נציג' : 'לא מגיע';
+    const forWho = doc.targetName && doc.targetName !== doc.requesterName ? ` עבור ${doc.targetName}` : '';
     M.sendCloudPush({
       target: 'admin',
       title: '📋 בקשת שינוי אישור הגעה',
-      body: `${doc.requesterName} מבקש לעדכן ל"${stTxt}" ב-${doc.eventTitle}`,
+      body: `${doc.requesterName} מבקש לעדכן${forWho} ל"${stTxt}" ב-${doc.eventTitle}`,
+      url: `https://achiyasasson.github.io/relashon-1871/?tab=rsvp&ev=${encodeURIComponent(doc.eventId)}`,
       tag: 'rsvp-req-' + Date.now()
     });
   };
@@ -859,35 +871,56 @@
     const req = M.state.rsvpChangeRequests.find(r => r.id === reqId);
     if (!req) return;
     if (approve) {
-      const targetEmails = [M.normEmail(req.requesterEmail)];
-      const matched = M.findContactForAttendee({ email: req.requesterEmail, displayName: req.requesterName });
+      const hasTarget = Boolean((req.targetEmail && req.targetEmail.trim()) || (req.targetName && req.targetName.trim()));
+      const primaryEmail = M.normEmail(hasTarget ? (req.targetEmail || '') : req.requesterEmail);
+      const primaryName = (hasTarget && req.targetName) ? req.targetName : req.requesterName;
+      const primaryRole = (hasTarget && req.targetRole) ? req.targetRole : (req.requesterRole || '');
+
+      const targetEmails = [];
+      if (primaryEmail) targetEmails.push(primaryEmail);
+      const matched = M.findContactForAttendee({ email: primaryEmail, displayName: primaryName });
       if (matched) {
         if (matched.email) targetEmails.push(M.normEmail(matched.email));
         if (matched.workEmail) targetEmails.push(M.normEmail(matched.workEmail));
       }
+
+      const ev = M.state.events.find(e => e.id === req.eventId);
+      // If target was a redacted senior officer (no email from viewer), match by name/role in Admin's full event attendees!
+      if (ev && Array.isArray(ev.attendees) && (!targetEmails.length || hasTarget)) {
+        const nameLow = String(primaryName || '').trim().toLowerCase();
+        const roleLow = String(primaryRole || '').trim().toLowerCase();
+        const unified = M.unifyAttendees(ev);
+        const hitAtt = unified.find(a =>
+          (primaryEmail && a.emails.includes(primaryEmail)) ||
+          (nameLow && a.name && a.name.trim().toLowerCase() === nameLow) ||
+          (roleLow && a.role && a.role.trim().toLowerCase() === roleLow)
+        );
+        if (hitAtt && hitAtt.emails) hitAtt.emails.forEach(em => { if (em) targetEmails.push(M.normEmail(em)); });
+      }
+
       const uniqueEmails = Array.from(new Set(targetEmails.filter(Boolean)));
       const finalStatus = req.requestedStatus === 'tentative' ? 'tentative' : req.requestedStatus;
       const finalComment = req.requestedStatus === 'tentative'
         ? ('שולח נציג' + (req.reason ? ': ' + req.reason : ''))
         : (req.reason || '');
 
-      // Ensure attendee exists on the event
-      const ev = M.state.events.find(e => e.id === req.eventId);
-      if (ev) {
+      if (ev && uniqueEmails.length) {
         if (!Array.isArray(ev.attendees)) ev.attendees = [];
         const exists = ev.attendees.some(a => uniqueEmails.includes(M.normEmail(a.email)));
-        if (!exists && uniqueEmails[0]) {
+        if (!exists) {
           ev.attendees.push({
             email: uniqueEmails[0],
-            displayName: req.requesterName,
-            name: req.requesterName,
+            displayName: primaryName,
+            name: primaryName,
             responseStatus: finalStatus,
             status: finalStatus,
             comment: finalComment
           });
         }
+        await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
+      } else if (uniqueEmails.length) {
+        await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
       }
-      await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
     }
 
     await db.collection('rsvp_change_requests').doc(reqId).update({
@@ -2059,6 +2092,15 @@
     document.getElementById('mOpsToggleBtn').addEventListener('click', () => M.toggleOpsMode());
     document.getElementById('mOpsBannerExit').addEventListener('click', () => M.toggleOpsMode());
     document.getElementById('mQuickSearchBtn').addEventListener('click', () => M.openQuickSearch && M.openQuickSearch());
+    const notifBtn = document.getElementById('mNotifBtn');
+    if (notifBtn) notifBtn.addEventListener('click', () => M.openNotifGuideSheet && M.openNotifGuideSheet());
+    M.updateNotifBellDot = function () {
+      const dot = document.getElementById('mNotifDot');
+      if (!dot) return;
+      const active = ('Notification' in window) && Notification.permission === 'granted' && (!!M.state.fcmToken || localStorage.getItem('relashon_fcm_registered') === '1');
+      dot.classList.toggle('hidden', active);
+    };
+    M.updateNotifBellDot();
     document.getElementById('mChatBtn').addEventListener('click', () => M.openChatOverlay && M.openChatOverlay());
     document.getElementById('mLiveAlertClose').addEventListener('click', () => document.getElementById('mLiveAlert').classList.add('hidden'));
     document.getElementById('mLiveAlertClick').addEventListener('click', () => {

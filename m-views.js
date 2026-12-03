@@ -721,10 +721,12 @@
         <div class="m-stack-sm">
           ${pendingReqs.map(r => {
             const stLbl = r.requestedStatus === 'accepted' ? '✓ מגיע' : r.requestedStatus === 'tentative' ? '👤 שולח נציג' : '✕ לא מגיע';
+            const forOther = r.targetName && r.targetName !== r.requesterName;
             return `
               <div class="m-card m-card-tight m-stack-sm">
                 <div>
                   <strong>${M.esc(r.requesterName)}</strong> ${r.requesterRole ? `<span class="m-subtle">(${M.esc(r.requesterRole)})</span>` : ''}
+                  ${forOther ? `<div style="margin-top:3px"><span class="m-tag m-tag-purple">🎯 עבור: ${M.esc(r.targetName)}${r.targetRole ? ' (' + M.esc(r.targetRole) + ')' : ''}</span></div>` : ''}
                   <div class="m-subtle">דיון: <strong>${M.esc(r.eventTitle)}</strong></div>
                   <div style="margin-top:4px"><span class="m-tag m-tag-blue">מבקש: ${stLbl}</span> ${r.reason ? `<span class="m-subtle">💬 ${M.esc(r.reason)}</span>` : ''}</div>
                 </div>
@@ -749,7 +751,7 @@
               : r.status === 'rejected' ? '<span class="m-tag m-tag-red">✕ נדחה</span>'
               : '<span class="m-tag m-tag-amber">⏳ ממתין לרל״ש</span>';
             return `<div class="m-row-between" style="font-size:13px;padding:4px 0;border-bottom:1px solid var(--border)">
-              <div style="min-width:0"><strong class="m-truncate" style="display:block">${M.esc(r.eventTitle)}</strong>${r.reason ? `<span class="m-subtle">${M.esc(r.reason)}</span>` : ''}</div>
+              <div style="min-width:0"><strong class="m-truncate" style="display:block">${M.esc(r.eventTitle)}</strong>${r.targetName ? `<span class="m-subtle">עבור: ${M.esc(r.targetName)} • </span>` : ''}${r.reason ? `<span class="m-subtle">${M.esc(r.reason)}</span>` : ''}</div>
               ${badge}
             </div>`;
           }).join('')}
@@ -870,7 +872,10 @@
                       <button type="button" class="m-btn m-btn-xs m-btn-amber-soft" data-push-att="${M.esc(a.key)}" title="שלח התראת Push לטלפון">🔔</button>
                       ${a.contact && a.contact.phone ? `<button type="button" class="m-btn m-btn-xs m-btn-primary-soft" data-wa-att="${M.esc(a.key)}">💬</button>` : ''}
                       <button type="button" class="m-btn m-btn-xs m-btn-ghost" data-rm-att="${M.esc(a.key)}" title="הסר">🗑️</button>
-                    </div>` : ''}
+                    </div>` : `
+                    <div class="m-rsvp-actions">
+                      <button type="button" class="m-btn m-btn-xs m-btn-primary-soft" data-viewer-req-att="${M.esc(a.key)}">✏️ בקש שינוי סטטוס</button>
+                    </div>`}
                 </div>`;
             }).join('')}
           </div>
@@ -996,6 +1001,10 @@
         if (!att || !att.contact || !att.contact.phone) return;
         const msg = `שלום ${att.name}, נשמח לאישור הגעה לדיון "${ev.summary}" (${M.formatHeShort(M.getEventDateIso(ev))} בשעה ${M.formatIsoClockIl(ev.start)}). תודה — לשכת 187 🫡`;
         window.open(M.waUrl(att.contact.phone, msg), '_blank');
+      }));
+      main.querySelectorAll('[data-viewer-req-att]').forEach(b => b.addEventListener('click', () => {
+        const att = atts.find(a => a.key === b.dataset.viewerReqAtt);
+        if (att) M.openViewerRsvpRequestSheet(ev, att);
       }));
       main.querySelectorAll('[data-rm-att]').forEach(b => b.addEventListener('click', async () => {
         const att = atts.find(a => a.key === b.dataset.rmAtt);
@@ -1395,14 +1404,33 @@
     renderPushSheet();
   };
 
-  // Viewer RSVP Change Request Sheet
-  M.openViewerRsvpRequestSheet = function (ev) {
+  // Viewer RSVP Change Request Sheet (for self OR any attendee in the meeting!)
+  M.openViewerRsvpRequestSheet = function (ev, preselectedAtt) {
     let picked = 'accepted';
+    const atts = M.unifyAttendees(ev);
+    const myC = M.findMyContact();
+    let defaultKey = '__self__';
+    if (preselectedAtt && preselectedAtt.key) {
+      defaultKey = preselectedAtt.key;
+    } else {
+      const selfHit = atts.find(a => a.emails.includes(M.state.email) || (myC && a.contact === myC));
+      if (selfHit) defaultKey = selfHit.key;
+    }
+
+    const stEmoji = (st) => st === 'accepted' ? '✓' : st === 'tentative' ? '👤' : st === 'declined' ? '✗' : '⏳';
+
     M.openSheet({
       title: '📋 בקשת שינוי סטטוס מהרל״ש',
       sub: `${ev.summary} • ${M.formatHeShort(M.getEventDateIso(ev))}`,
       html: `
         <div class="m-stack">
+          <div class="m-field">
+            <label>עבור איזה משתתף הבקשה?</label>
+            <select id="mReqTargetSel">
+              <option value="__self__" ${defaultKey === '__self__' ? 'selected' : ''}>👤 אני (${M.esc(M.state.displayName || M.state.email)})</option>
+              ${atts.map(a => `<option value="${M.esc(a.key)}" ${defaultKey === a.key ? 'selected' : ''}>${stEmoji(a.status)} ${M.esc(a.name)}${a.role ? ' — ' + M.esc(a.role) : ''}</option>`).join('')}
+            </select>
+          </div>
           <div class="m-segment" id="mReqStSeg">
             <button type="button" class="m-segment-btn active" data-req-st="accepted">✓ מגיע</button>
             <button type="button" class="m-segment-btn" data-req-st="tentative">👤 נציג</button>
@@ -1410,7 +1438,7 @@
           </div>
           <div class="m-field">
             <label>הערה / סיבה / שם נציג</label>
-            <textarea id="mReqReason" maxlength="300" placeholder="פרט סיבה או שם הנציג המגיע במקומך..."></textarea>
+            <textarea id="mReqReason" maxlength="300" placeholder="פרט סיבה או שם הנציג המגיע במקומו..."></textarea>
           </div>
         </div>`,
       footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mReqSendBtn">שלח בקשה לרל״ש</button>`,
@@ -1425,8 +1453,17 @@
             M.toast('נא לכתוב סיבה או שם נציג');
             return;
           }
-          await M.submitRsvpChangeRequest(ev, picked, reason);
-          M.closeSheet();
+          const selKey = body.querySelector('#mReqTargetSel').value;
+          const targetAtt = selKey === '__self__' ? null : (atts.find(a => a.key === selKey) || null);
+          const btn = foot.querySelector('#mReqSendBtn');
+          btn.disabled = true;
+          try {
+            await M.submitRsvpChangeRequest(ev, picked, reason, targetAtt);
+            M.closeSheet();
+          } catch (err) {
+            btn.disabled = false;
+            M.toast('שגיאה בשליחת הבקשה — נסה שוב');
+          }
         });
       }
     });
