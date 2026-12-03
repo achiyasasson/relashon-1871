@@ -25,6 +25,7 @@
       <button type="button" class="m-drawer-item" data-dr="personal"><span class="m-drawer-item-left"><span>👤</span><span>איזור אישי והעדפות</span></span><span>‹</span></button>
       <button type="button" class="m-drawer-item" data-dr="chat"><span class="m-drawer-item-left"><span>💬</span><span>צ׳אט חטיבתי</span></span>${chatUnread ? `<span class="m-tag m-tag-red">${chatUnread}</span>` : '<span>‹</span>'}</button>
       <button type="button" class="m-drawer-item" data-dr="ideas"><span class="m-drawer-item-left"><span>💡</span><span>רעיונות לשיפור האתר</span></span>${newIdeas ? `<span class="m-tag m-tag-amber">${newIdeas}</span>` : '<span>‹</span>'}</button>
+      <button type="button" class="m-drawer-item" data-dr="pass"><span class="m-drawer-item-left"><span>🔑</span><span>החלפת סיסמת חשבון</span></span><span>‹</span></button>
 
       <div class="m-drawer-sec">כלים ולו״ז</div>
       <button type="button" class="m-drawer-item" data-dr="search"><span class="m-drawer-item-left"><span>🔍</span><span>חיפוש גלובלי מהיר</span></span><span>‹</span></button>
@@ -42,7 +43,6 @@
         <button type="button" class="m-drawer-item" data-dr="ops"><span class="m-drawer-item-left"><span>🛡️</span><span>${M.state.operationalMode ? 'כבה מצב חמ״ל' : 'הפעל מצב חמ״ל'}</span></span><span>${M.state.operationalMode ? 'פעיל' : 'כבוי'}</span></button>
         <button type="button" class="m-drawer-item" data-dr="cloud"><span class="m-drawer-item-left"><span>☁️</span><span>סנכרון ענן (Apps Script)</span></span><span>‹</span></button>
         <button type="button" class="m-drawer-item" data-dr="backup"><span class="m-drawer-item-left"><span>💾</span><span>גיבוי ושחזור נתונים</span></span><span>‹</span></button>
-        <button type="button" class="m-drawer-item" data-dr="pass"><span class="m-drawer-item-left"><span>🔑</span><span>החלפת סיסמת חשבון</span></span><span>‹</span></button>
       ` : ''}
     `;
 
@@ -163,19 +163,23 @@
     M.unsubs.push(chat.unsubGeneral);
 
     let firstPriv = true;
-    const privQuery = M.state.role === 'admin'
-      ? db.collection('chat_rooms')
-      : db.collection('chat_rooms').where('members', 'array-contains', M.state.email);
+    const privQuery = db.collection('chat_rooms').where('members', 'array-contains', M.state.email);
 
     chat.unsubRooms = privQuery.onSnapshot(snap => {
       let newest = null;
+      const liveIds = new Set(['room_general']);
       snap.forEach(doc => {
         if (doc.id === 'room_general') return;
+        liveIds.add(doc.id);
         const d = Object.assign({ id: doc.id }, doc.data());
         const prev = map.get(doc.id);
         map.set(doc.id, d);
         if (!firstPriv && prev && d.lastMessageId && d.lastMessageId !== prev.lastMessageId) newest = d;
       });
+      // Prune rooms that were deleted or left
+      for (const existingId of Array.from(map.keys())) {
+        if (!liveIds.has(existingId)) map.delete(existingId);
+      }
       firstPriv = false;
       syncRooms(newest);
     }, () => {});
@@ -195,23 +199,57 @@
     chat.reactions = {};
     chat.replyTo = null;
     chat.searchQuery = '';
+    chat.draft = '';
     chat.msgLimit = 80;
     markRoomRead(roomId);
     subscribeRoomMessages(roomId);
     renderChatUI();
   }
 
-  function subscribeRoomMessages(roomId) {
+  M.handleChatBack = function () {
+    if (chat.activeRoomId) {
+      cleanupMsgListeners();
+      chat.activeRoomId = null;
+      chat.tray = null;
+      chat.draft = '';
+      renderChatUI();
+      return true;
+    }
+    return false;
+  };
+
+  let _reactRaf = null;
+  function scheduleReactionsRender() {
+    if (_reactRaf) return;
+    _reactRaf = requestAnimationFrame(() => {
+      _reactRaf = null;
+      if (chat.open && chat.activeRoomId) {
+        const box = document.getElementById('mChatMsgsBox');
+        const prevTop = box ? box.scrollTop : 0;
+        renderChatMessagesList();
+        if (box) box.scrollTop = prevTop;
+      }
+    });
+  }
+
+  function subscribeRoomMessages(roomId, preserveScrollForLoadMore) {
     cleanupMsgListeners();
+    let initialLoad = true;
     chat.unsubMsgs = db.collection('chat_rooms').doc(roomId).collection('messages')
       .orderBy('createdAt', 'desc').limit(chat.msgLimit)
       .onSnapshot(snap => {
+        const boxBefore = document.getElementById('mChatMsgsBox');
+        const prevScrollH = boxBefore ? boxBefore.scrollHeight : 0;
+        const prevScrollTop = boxBefore ? boxBefore.scrollTop : 0;
+        const wasNearBottom = !boxBefore || (boxBefore.scrollHeight - boxBefore.scrollTop - boxBefore.clientHeight) < 120;
+
         const list = [];
         snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
         list.reverse();
         chat.messages = list;
         markRoomRead(roomId);
-        // Listen to reactions on last 25 messages
+
+        // Listen to reactions on last 25 messages (batched via RAF to avoid 25x DOM thrash!)
         chat.unsubReacts.forEach(fn => { try { fn(); } catch (e) {} });
         chat.unsubReacts = [];
         list.slice(-25).forEach(m => {
@@ -220,15 +258,26 @@
               const map = {};
               rs.forEach(rd => { map[rd.id] = rd.data(); });
               chat.reactions[m.id] = map;
-              if (chat.open && chat.activeRoomId === roomId) renderChatMessagesList();
+              scheduleReactionsRender();
             }, () => {});
           chat.unsubReacts.push(u);
         });
+
+        // Update ONLY the messages container (never destroys #mChatInput / draft!)
         if (chat.open && chat.activeRoomId === roomId) {
-          renderChatUI();
           const box = document.getElementById('mChatMsgsBox');
-          if (box) box.scrollTop = box.scrollHeight;
+          if (!box) {
+            renderChatUI();
+          } else {
+            renderChatMessagesList();
+            if (preserveScrollForLoadMore && initialLoad && prevScrollH > 0) {
+              box.scrollTop = Math.max(0, box.scrollHeight - prevScrollH + prevScrollTop);
+            } else if (initialLoad || wasNearBottom) {
+              box.scrollTop = box.scrollHeight;
+            }
+          }
         }
+        initialLoad = false;
       }, err => {
         console.warn('Chat messages error:', err);
       });
@@ -330,7 +379,7 @@
     `;
 
     const lm = box.querySelector('#mChatLoadMore');
-    if (lm) lm.addEventListener('click', () => { chat.msgLimit = Math.min(500, chat.msgLimit + 100); subscribeRoomMessages(chat.activeRoomId); });
+    if (lm) lm.addEventListener('click', () => { chat.msgLimit = Math.min(500, chat.msgLimit + 100); subscribeRoomMessages(chat.activeRoomId, true); });
 
     box.querySelectorAll('[data-react-msg]').forEach(b => b.addEventListener('click', () => toggleReaction(b.dataset.reactMsg, b.dataset.reactEmj)));
     box.querySelectorAll('[data-msg-tap]').forEach(el => el.addEventListener('click', (e) => {
@@ -354,7 +403,13 @@
           </div>`,
         onMount(body) {
           body.querySelectorAll('[data-pick-emj]').forEach(b => b.addEventListener('click', async () => { await toggleReaction(m.id, b.dataset.pickEmj); M.closeSheet(); }));
-          body.querySelector('#mMsgReplyAct').addEventListener('click', () => { chat.replyTo = m; M.closeSheet(); renderChatUI(); });
+          body.querySelector('#mMsgReplyAct').addEventListener('click', () => {
+            const cur = document.getElementById('mChatInput');
+            if (cur) chat.draft = cur.value;
+            chat.replyTo = m;
+            M.closeSheet();
+            renderChatUI();
+          });
           body.querySelector('#mMsgCopyAct').addEventListener('click', () => { M.copyText(m.text); M.closeSheet(); });
           body.querySelector('#mMsgPinAct').addEventListener('click', async () => {
             await db.collection('chat_rooms').doc(chat.activeRoomId).set({
@@ -369,9 +424,8 @@
           });
           const del = body.querySelector('#mMsgDelAct');
           if (del) del.addEventListener('click', async () => {
-            if (!confirm('למחוק הודעה זו לכולם?')) return;
+            if (!(await M.confirmSheet('מחיקת הודעה', 'למחוק הודעה זו לכולם?', 'מחק לכולם', true))) return;
             await db.collection('chat_rooms').doc(chat.activeRoomId).collection('messages').doc(m.id).delete();
-            M.closeSheet();
             M.toast('ההודעה נמחקה');
           });
         }
@@ -512,7 +566,19 @@
       root.querySelector('#mChatPrefsBtn').addEventListener('click', openChatSettingsSheet);
       root.querySelectorAll('[data-wa-rf]').forEach(b => b.addEventListener('click', () => { chat.roomFilter = b.dataset.waRf; renderChatUI(); }));
       const rs = root.querySelector('#mChatRoomSrch');
-      if (rs) rs.addEventListener('input', () => { chat.roomSearch = rs.value; renderChatUI(); const el = document.getElementById('mChatRoomSrch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+      if (rs) {
+        let _rsT = null;
+        rs.addEventListener('input', () => {
+          chat.roomSearch = rs.value;
+          const sPos = rs.selectionStart, ePos = rs.selectionEnd;
+          clearTimeout(_rsT);
+          _rsT = setTimeout(() => {
+            renderChatUI();
+            const el = document.getElementById('mChatRoomSrch');
+            if (el) { el.focus(); try { el.setSelectionRange(sPos != null ? sPos : el.value.length, ePos != null ? ePos : el.value.length); } catch (e) {} }
+          }, 110);
+        });
+      }
       root.querySelectorAll('[data-open-room]').forEach(b => b.addEventListener('click', () => enterChatRoom(b.dataset.openRoom)));
     } else {
       // Authentic WhatsApp Active Conversation Screen
@@ -617,8 +683,13 @@
         scrollBtn.addEventListener('click', () => { box.scrollTop = box.scrollHeight; });
       }
 
-      root.querySelector('#mChatBackBtn').addEventListener('click', e => { e.stopPropagation(); cleanupMsgListeners(); chat.activeRoomId = null; chat.tray = null; renderChatUI(); });
-      root.querySelector('#mChatToggleSrch').addEventListener('click', () => { chat.showSearch = !chat.showSearch; if (!chat.showSearch) chat.searchQuery = ''; renderChatUI(); });
+      root.querySelector('#mChatBackBtn').addEventListener('click', e => { e.stopPropagation(); M.handleChatBack(); });
+      const inp = root.querySelector('#mChatInput');
+      const autoResize = () => { inp.style.height = 'auto'; inp.style.height = Math.min(112, inp.scrollHeight) + 'px'; };
+      if (chat.draft) { inp.value = chat.draft; autoResize(); }
+      inp.addEventListener('input', () => { chat.draft = inp.value; autoResize(); });
+
+      root.querySelector('#mChatToggleSrch').addEventListener('click', () => { chat.draft = inp.value; chat.showSearch = !chat.showSearch; if (!chat.showSearch) chat.searchQuery = ''; renderChatUI(); });
       root.querySelector('#mChatInfoBtn').addEventListener('click', () => openChatInfoSheet(room));
       root.querySelector('#mChatHeadInfoTap').addEventListener('click', () => openChatInfoSheet(room));
       const inSrch = root.querySelector('#mChatInSrch');
@@ -628,36 +699,33 @@
         await db.collection('chat_rooms').doc(chat.activeRoomId).set({ pinnedMessageId: '', pinnedText: '', pinnedSender: '', pinnedBy: '', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
       });
       const cr = root.querySelector('#mChatCancelReply');
-      if (cr) cr.addEventListener('click', () => { chat.replyTo = null; renderChatUI(); });
-
-      const inp = root.querySelector('#mChatInput');
-      const autoResize = () => { inp.style.height = 'auto'; inp.style.height = Math.min(112, inp.scrollHeight) + 'px'; };
-      inp.addEventListener('input', autoResize);
+      if (cr) cr.addEventListener('click', () => { chat.draft = inp.value; chat.replyTo = null; renderChatUI(); });
 
       root.querySelector('#mChatEmojiToggle').addEventListener('click', () => {
-        const curTxt = inp.value;
+        chat.draft = inp.value;
         chat.tray = chat.tray === 'emoji' ? null : 'emoji';
         renderChatUI();
-        const ni = document.getElementById('mChatInput'); if (ni) { ni.value = curTxt; ni.focus(); }
+        const ni = document.getElementById('mChatInput'); if (ni) ni.focus();
       });
       root.querySelector('#mChatSnipsToggle').addEventListener('click', () => {
-        const curTxt = inp.value;
+        chat.draft = inp.value;
         chat.tray = chat.tray === 'snips' ? null : 'snips';
         renderChatUI();
-        const ni = document.getElementById('mChatInput'); if (ni) { ni.value = curTxt; ni.focus(); }
+        const ni = document.getElementById('mChatInput'); if (ni) ni.focus();
       });
 
       const doSend = async () => {
         const val = inp.value;
         if (!val.trim()) return;
         inp.value = '';
+        chat.draft = '';
         autoResize();
         chat.tray = null;
         try { await sendChatMessage(val); } catch (e) { M.toast('שגיאה בשליחת ההודעה'); }
       };
       root.querySelector('#mChatSendBtn').addEventListener('click', doSend);
-      root.querySelectorAll('[data-ins-emj]').forEach(b => b.addEventListener('click', () => { inp.value += b.dataset.insEmj; autoResize(); inp.focus(); }));
-      root.querySelectorAll('[data-snip]').forEach(b => b.addEventListener('click', () => { inp.value = (inp.value ? inp.value + ' ' : '') + b.dataset.snip; autoResize(); inp.focus(); }));
+      root.querySelectorAll('[data-ins-emj]').forEach(b => b.addEventListener('click', () => { inp.value += b.dataset.insEmj; chat.draft = inp.value; autoResize(); inp.focus(); }));
+      root.querySelectorAll('[data-snip]').forEach(b => b.addEventListener('click', () => { inp.value = (inp.value ? inp.value + ' ' : '') + b.dataset.snip; chat.draft = inp.value; autoResize(); inp.focus(); }));
     }
   }
 
@@ -745,7 +813,9 @@
         body.querySelector('#mChatExportBtn').addEventListener('click', () => {
           const txt = chat.messages.map(m => `[${m.createdAt && m.createdAt.toDate ? m.createdAt.toDate().toLocaleString('he-IL') : ''}] ${m.senderName}: ${m.text}`).join('\n');
           const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'chat-187.txt'; a.click();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = 'chat-187.txt'; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
           M.toast('השיחה יוצאה ✓');
         });
       }
@@ -844,7 +914,19 @@
       </div>`;
 
     const sr = main.querySelector('#mTplSrch');
-    if (sr) sr.addEventListener('input', () => { s.tplSearch = sr.value; M.renderCurrentView(); const el = document.getElementById('mTplSrch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    if (sr) {
+      let _tplT = null;
+      sr.addEventListener('input', () => {
+        s.tplSearch = sr.value;
+        const sPos = sr.selectionStart, ePos = sr.selectionEnd;
+        clearTimeout(_tplT);
+        _tplT = setTimeout(() => {
+          M.renderCurrentView();
+          const el = document.getElementById('mTplSrch');
+          if (el) { el.focus(); try { el.setSelectionRange(sPos != null ? sPos : el.value.length, ePos != null ? ePos : el.value.length); } catch (e) {} }
+        }, 110);
+      });
+    }
     main.querySelectorAll('[data-tpl-cat]').forEach(b => b.addEventListener('click', () => { s.tplCategory = b.dataset.tplCat; M.renderCurrentView(); }));
     main.querySelectorAll('[data-open-tpl]').forEach(b => b.addEventListener('click', () => {
       const tpl = WA_TEMPLATES.find(x => x.id === b.dataset.openTpl);
@@ -891,7 +973,7 @@
               .replace(/\{מיקום\}/g, lc.value);
             astBtn.classList.toggle('hidden', !(c && c.assistantPhone));
           };
-          [sel, top, dt, tm, lc].forEach(el => el.addEventListener('input', rebuild));
+          [top, dt, tm, lc].forEach(el => el.addEventListener('input', rebuild));
           sel.addEventListener('change', rebuild);
           rebuild();
           foot.querySelector('#mTplCopy').addEventListener('click', () => M.copyText(prev.value));
@@ -1194,7 +1276,7 @@
             render();
           }));
           body.querySelectorAll('[data-idea-del]').forEach(b => b.addEventListener('click', async () => {
-            if (!confirm('למחוק פנייה זו?')) return;
+            if (!(await M.confirmSheet('למחוק פנייה זו?', 'מחק'))) return;
             await db.collection('site_ideas').doc(b.dataset.ideaDel).delete();
             render();
           }));
@@ -1263,7 +1345,7 @@
             render();
           }));
           body.querySelectorAll('[data-acc-del]').forEach(b => b.addEventListener('click', async () => {
-            if (!confirm('להסיר גישה למשתמש זה?')) return;
+            if (!(await M.confirmSheet('להסיר גישה למשתמש זה?', 'הסר גישה'))) return;
             await db.collection('access_requests').doc(b.dataset.accDel).delete();
             M.toast('הגישה הוסרה');
             render();
@@ -1527,12 +1609,15 @@
         body.querySelector('#mBkExport').addEventListener('click', () => {
           const data = { exportedAt: new Date().toISOString(), contacts: M.state.contacts, events: M.state.events, tasks: M.state.tasks, rsvpOverrides: M.state.rsvpOverrides };
           const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `relashon-187-backup-${M.getTodayIsoIl()}.json`; a.click();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = `relashon-187-backup-${M.getTodayIsoIl()}.json`; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
           M.toast('קובץ גיבוי הורד ✓');
         });
         body.querySelector('#mBkImport').addEventListener('change', async e => {
           const f = e.target.files && e.target.files[0];
-          if (!f || !confirm('לשחזר נתונים מהגיבוי? פעולה זו תעדכן את הענן.')) return;
+          if (!f) return;
+          if (!(await M.confirmSheet('לשחזר נתונים מהגיבוי? פעולה זו תעדכן את הענן.', 'שחזר גיבוי'))) return;
           try {
             const parsed = JSON.parse(await f.text());
             const upd = {};
@@ -1579,8 +1664,10 @@
 
   // ==================== 11. BIRTHDAY BALLOONS & FIREWORKS MODAL ====================
   let _bdayRaf = null;
+  let _bdayResize = null;
   M.closeBirthdayModal = function () {
     if (_bdayRaf) { cancelAnimationFrame(_bdayRaf); _bdayRaf = null; }
+    if (_bdayResize) { window.removeEventListener('resize', _bdayResize); _bdayResize = null; }
     const el = document.getElementById('mBirthdayModal');
     if (el) el.remove();
     M.unregisterOverlay('bday');
@@ -1592,11 +1679,11 @@
     const dIso = M.getEventDateIso(ev);
     const today = M.getTodayIsoIl();
     const diffDays = Math.round((new Date(dIso + 'T12:00:00Z') - new Date(today + 'T12:00:00Z')) / 86400000);
-    const badgeTxt = diffDays === 0 ? '🎉 היום חוגגים יום הולדת!!' : diffDays === 1 ? '🎈 מחר יום הולדת!' : `🎈 בעוד ${diffDays} ימים`;
+    const badgeTxt = diffDays === 0 ? '🎉 היום חוגגים יום הולדת!!' : diffDays === 1 ? '🎈 מחר יום הולדת!' : diffDays > 1 ? `🎈 בעוד ${diffDays} ימים` : '🎂 יום הולדת';
 
     // Clean person name (strip parentheses, phone numbers & personal IDs)
     const cleanName = M.cleanBirthdayName(ev.summary) || 'חבר יקר';
-    const shareUrl = M.buildBirthdayShareUrl(cleanName, dIso);
+    const shareUrl = M.buildBirthdayShareUrl(cleanName);
 
     // Match phonebook first; for Admin, also allow extracting 05x phone from event text for wa.me target only
     const matched = M.state.contacts.find(c => {
@@ -1665,6 +1752,8 @@
     const ctx = canvas.getContext('2d');
     const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
     resize();
+    _bdayResize = resize;
+    window.addEventListener('resize', resize);
     const parts = [];
     const spawnBurst = () => {
       const cx = Math.random() * canvas.width * 0.8 + canvas.width * 0.1;
@@ -1737,6 +1826,7 @@
 
   M.openStickyNotesSheet = function () {
     let pickColor = 'yellow';
+    let draftTxt = '';
     const render = () => {
       const notes = loadStickies();
       M.openSheet({
@@ -1745,7 +1835,7 @@
         html: `
           <div class="m-stack">
             <div class="m-card m-card-tight m-form-stack">
-              <textarea id="mStickyInp" rows="2" placeholder="כתוב תזכורת מהירה, מספר טלפון או פתק..." class="m-input"></textarea>
+              <textarea id="mStickyInp" rows="2" placeholder="כתוב תזכורת מהירה, מספר טלפון או פתק..." class="m-input">${M.esc(draftTxt)}</textarea>
               <div class="m-row-between">
                 <div class="m-row">
                   ${[['yellow', '#fef08a'], ['blue', '#bae6fd'], ['green', '#bbf7d0'], ['pink', '#fbcfe8']].map(([c, bg]) =>
@@ -1766,16 +1856,20 @@
             : `<div class="m-empty"><div class="m-empty-ico">📌</div><strong>אין פתקיות עדיין</strong>הוסף פתקית מהירה למעלה</div>`}
           </div>`,
         onMount(body) {
-          body.querySelectorAll('[data-st-col]').forEach(b => b.addEventListener('click', () => { pickColor = b.dataset.stCol; render(); }));
+          const inp = body.querySelector('#mStickyInp');
+          inp.addEventListener('input', () => { draftTxt = inp.value; });
+          body.querySelectorAll('[data-st-col]').forEach(b => b.addEventListener('click', () => { draftTxt = inp.value; pickColor = b.dataset.stCol; render(); }));
           body.querySelector('#mStickyAddBtn').addEventListener('click', () => {
-            const txt = body.querySelector('#mStickyInp').value.trim();
+            const txt = inp.value.trim();
             if (!txt) return;
             const cur = loadStickies();
             cur.unshift({ id: String(Date.now()), text: txt, color: pickColor, date: M.getNowClockIl() });
             saveStickies(cur.slice(0, 30));
+            draftTxt = '';
             render();
           });
           body.querySelectorAll('[data-st-del]').forEach(b => b.addEventListener('click', () => {
+            draftTxt = inp.value;
             saveStickies(loadStickies().filter(x => x.id !== b.dataset.stDel));
             render();
           }));

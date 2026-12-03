@@ -188,7 +188,7 @@
     var rect = canvas.getBoundingClientRect();
     var cssW = rect.width > 0 ? rect.width : W;
     var cssH = rect.height > 0 ? rect.height : H;
-    var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var targetW = Math.max(Math.round(W * 1.25), Math.round(cssW * dpr));
     var targetH = Math.max(Math.round(H * 1.25), Math.round(cssH * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -2376,6 +2376,7 @@
     _running = false; _paused = false; _pickingUpgrade = false; _modalOpen = false;
     _dragging = false; _pointerDown = false;
     if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
+    try { if (window._ygAudioCtx && window._ygAudioCtx.state === 'running' && window._ygAudioCtx.suspend) window._ygAudioCtx.suspend().catch(function(){}); } catch (e) {}
     var d = _getDom();
     if (d.upgOverlay) d.upgOverlay.classList.add('hidden');
     if (d.modal) d.modal.classList.add('hidden');

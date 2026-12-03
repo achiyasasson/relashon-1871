@@ -8,6 +8,27 @@
   const M = window.M;
   if (!M) return;
 
+  // Smooth debounced search helper that preserves exact caret position & avoids IME drops
+  let _searchDebounce = null;
+  function bindDebouncedSearch(inputEl, inputId, setter) {
+    if (!inputEl) return;
+    inputEl.addEventListener('input', () => {
+      const val = inputEl.value;
+      const selStart = inputEl.selectionStart;
+      const selEnd = inputEl.selectionEnd;
+      setter(val);
+      clearTimeout(_searchDebounce);
+      _searchDebounce = setTimeout(() => {
+        M.renderCurrentView();
+        const el = document.getElementById(inputId);
+        if (el) {
+          el.focus({ preventScroll: true });
+          try { el.setSelectionRange(selStart ?? el.value.length, selEnd ?? el.value.length); } catch (e) {}
+        }
+      }, 110);
+    });
+  }
+
   // ==================== SHARED EVENT CARD RENDERER ====================
   function renderEventCardHtml(ev) {
     const cat = M.classifyEvent(ev);
@@ -322,11 +343,16 @@
       const firstIso = `${y}-${String(m).padStart(2, '0')}-01`;
       const startDow = M.getDayOfWeekIso(firstIso);
       const gridStart = M.addDaysIso(firstIso, -startDow);
+      const byDayCount = new Map();
+      allFiltered.forEach(ev => {
+        const d = M.getEventDateIso(ev);
+        byDayCount.set(d, (byDayCount.get(d) || 0) + 1);
+      });
       let cells = M.HE_DAYS_SHORT.map(d => `<div class="m-month-dow">${d}</div>`).join('');
       for (let i = 0; i < 42; i++) {
         const iso = M.addDaysIso(gridStart, i);
         const inMonth = Number(iso.slice(5, 7)) === m;
-        const cnt = allFiltered.filter(ev => M.getEventDateIso(ev) === iso).length;
+        const cnt = byDayCount.get(iso) || 0;
         const dots = cnt ? `<div class="m-month-dots">${'<span class="m-month-dot"></span>'.repeat(Math.min(cnt, 4))}</div>` : '';
         cells += `
           <button type="button" class="m-month-cell ${inMonth ? '' : 'other-month'} ${iso === today ? 'today' : ''} ${iso === s.calDate ? 'selected' : ''}" data-cal-day="${iso}">
@@ -438,8 +464,7 @@
     main.querySelectorAll('[data-cal-cat]').forEach(b => b.addEventListener('click', () => { s.calCat = b.dataset.calCat; M.renderCurrentView(); }));
     main.querySelectorAll('[data-cal-day]').forEach(b => b.addEventListener('click', () => { s.calDate = b.dataset.calDay; M.renderCurrentView(); }));
 
-    const srch = main.querySelector('#mCalSearch');
-    if (srch) srch.addEventListener('input', () => { s.calSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mCalSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    bindDebouncedSearch(main.querySelector('#mCalSearch'), 'mCalSearch', v => { s.calSearch = v; });
     const clr = main.querySelector('#mCalClearSearch');
     if (clr) clr.addEventListener('click', () => { s.calSearch = ''; M.renderCurrentView(); });
     const ps = main.querySelector('#mCalPersonSelect');
@@ -536,11 +561,11 @@
         if (req) req.addEventListener('click', () => M.openViewerRsvpRequestSheet(ev));
         const del = body.querySelector('#mEvDelBtn');
         if (del) del.addEventListener('click', async () => {
-          if (!confirm('למחוק את האירוע "' + ev.summary + '"?')) return;
+          if (!(await M.confirmSheet('מחיקת אירוע', 'למחוק את האירוע "' + ev.summary + '"?', 'מחק אירוע', true))) return;
           M.state.events = M.state.events.filter(x => x.id !== ev.id);
+          M.bumpDataVersion();
           await M.saveBureauData({ events: M.state.events });
-          try { await M.postAppsScript('delete_event', { eventId: ev.id }); } catch (e) {}
-          M.closeSheet();
+          try { await M.postAppsScript('delete_event', { eventId: ev.id }); } catch (e) { M.toast('נמחק באתר (שים לב: סנכרון Google Calendar נכשל)'); }
           M.toast('האירוע נמחק ✓');
           M.renderCurrentView();
         });
@@ -619,8 +644,14 @@
           const date = String(fd.get('date'));
           const allDay = allDayChk.checked;
           const off = M.getIsraelOffsetForDate(date);
-          const start = allDay ? date : `${date}T${fd.get('startTime') || '09:00'}:00${off}`;
-          const end = allDay ? date : `${date}T${fd.get('endTime') || '10:00'}:00${off}`;
+          const sTime = String(fd.get('startTime') || '09:00');
+          let eTime = String(fd.get('endTime') || '10:00');
+          if (!allDay && eTime <= sTime) {
+            const [hh, mm] = sTime.split(':').map(Number);
+            eTime = `${String(Math.min(23, (hh || 9) + 1)).padStart(2, '0')}:${String(mm || 0).padStart(2, '0')}`;
+          }
+          const start = allDay ? date : `${date}T${sTime}:00${off}`;
+          const end = allDay ? date : `${date}T${eTime}:00${off}`;
           const checked = Array.from(body.querySelectorAll('.m-ev-guest-chk:checked'));
           const attendeeEmails = checked.map(c => c.value);
           const attendees = checked.map(c => ({ email: c.value, displayName: c.dataset.name, name: c.dataset.name, responseStatus: 'needsAction', status: 'needsAction' }));
@@ -647,6 +678,7 @@
             console.warn('Apps Script create_event fallback to Firestore:', e);
           }
           M.state.events.push(newEv);
+          M.bumpDataVersion();
           await M.saveBureauData({ events: M.state.events });
           M.closeSheet();
           M.toast('האירוע נוסף ליומן ✓');
@@ -831,8 +863,9 @@
                   ${isAdmin ? `
                     <div class="m-rsvp-actions">
                       <button type="button" class="m-btn m-btn-xs ${a.status === 'accepted' ? 'm-btn-emerald' : 'm-btn-emerald-soft'}" data-set-rsvp="accepted" data-att-key="${M.esc(a.key)}">✓ מאשר</button>
+                      <button type="button" class="m-btn m-btn-xs ${a.status === 'tentative' ? 'm-btn-amber' : 'm-btn-amber-soft'}" data-set-rsvp="tentative" data-att-key="${M.esc(a.key)}">👤 נציג</button>
                       <button type="button" class="m-btn m-btn-xs ${a.status === 'declined' ? 'm-btn-danger' : 'm-btn-danger-soft'}" data-set-rsvp="declined" data-att-key="${M.esc(a.key)}">✗ דחה</button>
-                      <button type="button" class="m-btn m-btn-xs m-btn-soft" data-set-rsvp="needsAction" data-att-key="${M.esc(a.key)}">⏳ אפס</button>
+                      <button type="button" class="m-btn m-btn-xs m-btn-soft" data-set-rsvp="needsAction" data-att-key="${M.esc(a.key)}">⏳</button>
                       ${a.contact && a.contact.phone ? `<button type="button" class="m-btn m-btn-xs m-btn-primary-soft" data-wa-att="${M.esc(a.key)}">💬</button>` : ''}
                       <button type="button" class="m-btn m-btn-xs m-btn-ghost" data-rm-att="${M.esc(a.key)}" title="הסר">🗑️</button>
                     </div>` : ''}
@@ -842,22 +875,24 @@
         `;
       }
     } else {
-      // Officer Matrix View
+      // Fast O(E * A) single-pass Officer Matrix View
       const q = s.rsvpOfficerSearch.trim().toLowerCase();
-      const rows = s.contacts.map(c => {
-        const ems = [M.normEmail(c.email), M.normEmail(c.workEmail)].filter(Boolean);
-        let acc = 0, dec = 0, pend = 0;
-        meetings.forEach(ev => {
-          const hit = M.unifyAttendees(ev).find(a => (a.contact && a.contact === c) || a.emails.some(e => ems.includes(e)));
-          if (!hit) return;
-          if (hit.status === 'accepted') acc++;
-          else if (hit.status === 'declined' || hit.status === 'tentative') dec++;
-          else pend++;
+      const statsMap = new Map();
+      meetings.forEach(ev => {
+        M.unifyAttendees(ev).forEach(a => {
+          if (!a.contact) return;
+          let st = statsMap.get(a.contact);
+          if (!st) { st = { c: a.contact, acc: 0, dec: 0, pend: 0, evs: [] }; statsMap.set(a.contact, st); }
+          if (a.status === 'accepted') st.acc++;
+          else if (a.status === 'declined' || a.status === 'tentative') st.dec++;
+          else st.pend++;
+          st.evs.push({ ev, hit: a });
         });
-        const total = acc + dec + pend;
-        const pct = total ? Math.round((acc / total) * 100) : null;
-        return { c, acc, dec, pend, total, pct };
-      }).filter(r => r.total > 0 && (!q || `${r.c.role} ${M.contactFullName(r.c)}`.toLowerCase().includes(q)));
+      });
+      const rows = Array.from(statsMap.values()).map(st => {
+        const total = st.acc + st.dec + st.pend;
+        return { c: st.c, acc: st.acc, dec: st.dec, pend: st.pend, total, pct: total ? Math.round((st.acc / total) * 100) : 0, evs: st.evs };
+      }).filter(r => !q || `${r.c.role} ${M.contactFullName(r.c)}`.toLowerCase().includes(q));
 
       contentHtml = `
         <div class="m-search-bar">
@@ -940,15 +975,14 @@
       });
 
       main.querySelectorAll('[data-rsvp-st]').forEach(b => b.addEventListener('click', () => { s.rsvpStatusFilter = b.dataset.rsvpSt; M.renderCurrentView(); }));
-      const srch = main.querySelector('#mRsvpSearchInp');
-      if (srch) srch.addEventListener('input', () => { s.rsvpSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mRsvpSearchInp'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+      bindDebouncedSearch(main.querySelector('#mRsvpSearchInp'), 'mRsvpSearchInp', v => { s.rsvpSearch = v; });
 
       // Admin actions on attendees
       main.querySelectorAll('[data-set-rsvp]').forEach(b => b.addEventListener('click', () => {
         const att = atts.find(a => a.key === b.dataset.attKey);
         if (!att) return;
         const st = b.dataset.setRsvp;
-        if (st === 'declined') M.openDeclineReasonSheet(ev, att);
+        if (st === 'declined' || st === 'tentative') M.openDeclineReasonSheet(ev, att, st);
         else M.setRsvpStatus(ev.id, att.emails, st, '');
       }));
       main.querySelectorAll('[data-wa-att]').forEach(b => b.addEventListener('click', () => {
@@ -959,8 +993,9 @@
       }));
       main.querySelectorAll('[data-rm-att]').forEach(b => b.addEventListener('click', async () => {
         const att = atts.find(a => a.key === b.dataset.rmAtt);
-        if (!att || !confirm(`להסיר את ${att.name} מרשימת המוזמנים?`)) return;
+        if (!att || !(await M.confirmSheet('הסרת מוזמן', `להסיר את ${att.name} מרשימת המוזמנים?`, 'הסר', true))) return;
         ev.attendees = (ev.attendees || []).filter(x => !att.emails.includes(M.normEmail(x.email)));
+        M.bumpDataVersion();
         await M.saveBureauData({ events: M.state.events });
         M.toast('המוזמן הוסר');
         M.renderCurrentView();
@@ -1039,17 +1074,12 @@
 
       on('#mRsvpViewerReqBtn', () => M.openViewerRsvpRequestSheet(ev));
     } else if (s.rsvpMode === 'officers') {
-      const srch = main.querySelector('#mRsvpOffSearch');
-      if (srch) srch.addEventListener('input', () => { s.rsvpOfficerSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mRsvpOffSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+      bindDebouncedSearch(main.querySelector('#mRsvpOffSearch'), 'mRsvpOffSearch', v => { s.rsvpOfficerSearch = v; });
       main.querySelectorAll('[data-off-idx]').forEach(btn => btn.addEventListener('click', () => {
         const row = (M._rsvpOfficerRows || [])[Number(btn.dataset.offIdx)];
         if (!row) return;
         const c = row.c;
-        const ems = [M.normEmail(c.email), M.normEmail(c.workEmail)].filter(Boolean);
-        const officerEvs = meetings.map(ev => {
-          const hit = M.unifyAttendees(ev).find(a => (a.contact && a.contact === c) || a.emails.some(e => ems.includes(e)));
-          return hit ? { ev, hit } : null;
-        }).filter(Boolean);
+        const officerEvs = row.evs || [];
 
         M.openSheet({
           title: M.contactFullName(c),
@@ -1081,26 +1111,28 @@
     }
   };
 
-  // Admin Decline Reason Sheet
-  M.openDeclineReasonSheet = function (ev, att) {
-    const chips = ['שולח נציג', 'חפיפת לו״ז', 'בשטח / תרגיל', 'חופש / מילואים', 'מחלה / נבצרות'];
+  // Admin Decline / Representative Reason Sheet
+  M.openDeclineReasonSheet = function (ev, att, targetStatus) {
+    const st = targetStatus === 'tentative' ? 'tentative' : 'declined';
+    const isRep = st === 'tentative';
+    const chips = isRep ? ['שולח סמג״ד', 'שולח רל״ש', 'שולח קמב״ץ', 'שולח נציג מהגדוד'] : ['שולח נציג', 'חפיפת לו״ז', 'בשטח / תרגיל', 'חופש / מילואים', 'מחלה / נבצרות'];
     M.openSheet({
-      title: 'סיבת דחייה / נבצרות',
+      title: isRep ? '👤 פרטי נציג לדיון' : 'סיבת דחייה / נבצרות',
       sub: `${att.name} • ${ev.summary}`,
       html: `
         <div class="m-stack">
           <div class="m-row-wrap">${chips.map(ch => `<button type="button" class="m-pill" data-dec-chip="${M.esc(ch)}">${M.esc(ch)}</button>`).join('')}</div>
           <div class="m-field">
-            <label>פירוט סיבה / שם נציג (אופציונלי)</label>
+            <label>${isRep ? 'שם / תפקיד הנציג' : 'פירוט סיבה / שם נציג (אופציונלי)'}</label>
             <input id="mDecReasonInp" maxlength="240" placeholder="לדוגמה: שולח את הסמג״ד" value="${M.esc(att.comment || '')}" />
           </div>
         </div>`,
-      footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mDecNoReason">ללא סיבה</button><button type="button" class="m-btn m-btn-danger" id="mDecSave">שמור דחייה ✓</button>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mDecNoReason">ללא הערה</button><button type="button" class="m-btn ${isRep ? 'm-btn-amber' : 'm-btn-danger'}" id="mDecSave">${isRep ? 'שמור נציג ✓' : 'שמור דחייה ✓'}</button>`,
       onMount(body, foot) {
         const inp = body.querySelector('#mDecReasonInp');
         body.querySelectorAll('[data-dec-chip]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.decChip; inp.focus(); }));
-        foot.querySelector('#mDecNoReason').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, 'declined', ''); M.closeSheet(); });
-        foot.querySelector('#mDecSave').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, 'declined', inp.value); M.closeSheet(); M.toast('עודכן עם סיבת דחייה ✓'); });
+        foot.querySelector('#mDecNoReason').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, st, ''); M.closeSheet(); });
+        foot.querySelector('#mDecSave').addEventListener('click', async () => { await M.setRsvpStatus(ev.id, att.emails, st, inp.value); M.closeSheet(); M.toast('הסטטוס עודכן ✓'); });
       }
     });
   };
@@ -1242,8 +1274,7 @@
       ${isAdmin ? `<button type="button" class="m-fab" id="mPbFabAdd">➕ איש קשר</button>` : ''}
     `;
 
-    const srch = main.querySelector('#mPbSearch');
-    if (srch) srch.addEventListener('input', () => { s.pbSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mPbSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    bindDebouncedSearch(main.querySelector('#mPbSearch'), 'mPbSearch', v => { s.pbSearch = v; });
     const clr = main.querySelector('#mPbClear');
     if (clr) clr.addEventListener('click', () => { s.pbSearch = ''; M.renderCurrentView(); });
     main.querySelectorAll('[data-pb-f]').forEach(b => b.addEventListener('click', () => { s.pbFilter = b.dataset.pbF; M.renderCurrentView(); }));
@@ -1263,10 +1294,11 @@
 
     main.querySelectorAll('[data-pb-del]').forEach(b => b.addEventListener('click', async () => {
       const c = filtered[Number(b.dataset.pbDel)];
-      if (!c || !confirm(`למחוק את ${M.contactFullName(c)} מהאלפון?`)) return;
+      if (!c || !(await M.confirmSheet('מחיקה מהאלפון', `למחוק את ${M.contactFullName(c)} מהאלפון?`, 'מחק', true))) return;
       s.contacts = s.contacts.filter(x => x !== c);
+      M.bumpDataVersion();
       await M.saveBureauData({ contacts: s.contacts });
-      try { await M.postAppsScript('save_sheet_contacts', { contacts: s.contacts }); } catch (e) {}
+      try { await M.postAppsScript('save_sheet_contacts', { contacts: s.contacts }); } catch (e) { M.toast('נמחק באתר (שים לב: סנכרון Sheets נכשל)'); }
       M.toast('נמחק מהאלפון ✓');
       M.renderCurrentView();
     }));
@@ -1367,6 +1399,7 @@
           });
           if (isNew) M.state.contacts.push(updated);
           else M.state.contacts[idx] = updated;
+          M.bumpDataVersion();
           await M.saveBureauData({ contacts: M.state.contacts });
           try { await M.postAppsScript('save_sheet_contacts', { contacts: M.state.contacts }); } catch (e) {}
           M.closeSheet();
@@ -1382,10 +1415,13 @@
     const s = M.state;
     if (s.role !== 'admin') { M.switchTab('overview'); return; }
 
-    // Ensure expired daily tasks are purged automatically
+    // Ensure expired daily tasks are purged automatically (with in-flight guard)
     const today = M.getTodayIsoIl();
     const hasExpiredDaily = s.tasks.some(tk => M.isDailyAutoTask(tk) && M.getTaskDateIso(tk) && M.getTaskDateIso(tk) < today);
-    if (hasExpiredDaily) { M.purgeExpiredDailyTasks(true); }
+    if (hasExpiredDaily && !M._purgingDaily) {
+      M._purgingDaily = true;
+      M.purgeExpiredDailyTasks(true).finally(() => { M._purgingDaily = false; });
+    }
 
     const prioRank = { urgent: 0, high: 1, normal: 2, low: 3 };
     const sortedAll = s.tasks.slice().sort((a, b) => {
@@ -1483,10 +1519,11 @@
 
     let listHtml = '';
     if (s.taskView === 'kanban') {
+      const kBase = q ? sortedAll.filter(tk => `${tk.title || ''} ${tk.assignee || ''} ${tk.notes || ''} ${tk.dueDate || ''}`.toLowerCase().includes(q)) : sortedAll;
       const cols = {
-        urgent: sortedAll.filter(t => !t.completed && t.priority === 'urgent'),
-        active: sortedAll.filter(t => !t.completed && t.priority !== 'urgent'),
-        done: sortedAll.filter(t => t.completed)
+        urgent: kBase.filter(t => !t.completed && t.priority === 'urgent'),
+        active: kBase.filter(t => !t.completed && t.priority !== 'urgent'),
+        done: kBase.filter(t => t.completed)
       };
       const curList = cols[s.taskKanbanCol] || cols.urgent;
       listHtml = `
@@ -1549,8 +1586,7 @@
     main.querySelectorAll('[data-tk-col]').forEach(b => b.addEventListener('click', () => { s.taskKanbanCol = b.dataset.tkCol; M.renderCurrentView(); }));
     main.querySelectorAll('[data-tk-f]').forEach(b => b.addEventListener('click', () => { s.taskFilter = b.dataset.tkF; M.renderCurrentView(); }));
 
-    const srch = main.querySelector('#mTkSearch');
-    if (srch) srch.addEventListener('input', () => { s.taskSearch = srch.value; M.renderCurrentView(); const el = document.getElementById('mTkSearch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+    bindDebouncedSearch(main.querySelector('#mTkSearch'), 'mTkSearch', v => { s.taskSearch = v; });
     const clr = main.querySelector('#mTkClear');
     if (clr) clr.addEventListener('click', () => { s.taskSearch = ''; M.renderCurrentView(); });
     const asel = main.querySelector('#mTkAssigneeSel');
@@ -1620,7 +1656,7 @@
         return !t.completed && M.calculateTaskDueInfo(t.dueDate, false).diffDays <= -7;
       });
       if (!stale.length) { M.toast('אין משימות ישנות (>7 ימים) לניקוי ✓'); return; }
-      if (!confirm(`למחוק ${stale.length} משימות ישנות (מעל 7 ימי איחור / יומיות ישנות)?`)) return;
+      if (!(await M.confirmSheet('ניקוי משימות ישנות', `למחוק ${stale.length} משימות ישנות (מעל 7 ימי איחור / יומיות ישנות)?`, 'מחק ישנות', true))) return;
       const staleSet = new Set(stale.map(t => t.id));
       s.tasks = s.tasks.filter(t => !staleSet.has(t.id));
       await M.saveBureauData({ tasks: s.tasks });
@@ -1628,7 +1664,7 @@
       M.renderCurrentView();
     });
     on('#mTkCleanDoneBtn', async () => {
-      if (!confirm('למחוק את כל המשימות שהושלמו?')) return;
+      if (!(await M.confirmSheet('ניקוי משימות שהושלמו', 'למחוק את כל המשימות שהושלמו?', 'נקה הכל', true))) return;
       s.tasks = s.tasks.filter(t => !t.completed);
       await M.saveBureauData({ tasks: s.tasks });
       M.toast('המשימות שהושלמו נמחקו ✓');
@@ -1642,6 +1678,20 @@
     const isNew = !tk;
     const today = M.getTodayIsoIl();
     const isDaily = tk ? M.isDailyAutoTask(tk) : false;
+    let initDueIso = '';
+    if (tk && tk.dueDate) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(tk.dueDate)) initDueIso = tk.dueDate;
+      else {
+        const dm = String(tk.dueDate).match(/^(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?$/);
+        if (dm) {
+          const [ty, tm] = today.split('-').map(Number);
+          const dd = Number(dm[1]), mm = Number(dm[2]);
+          let yy = dm[3] ? (dm[3].length === 2 ? 2000 + Number(dm[3]) : Number(dm[3])) : ty;
+          if (!dm[3] && mm < tm - 6) yy = ty + 1;
+          initDueIso = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        }
+      }
+    }
 
     M.openSheet({
       title: isNew ? '➕ משימה חדשה' : '✏️ עריכת משימה',
@@ -1669,7 +1719,7 @@
           </div>
           <div class="m-field">
             <label>תאריך יעד</label>
-            <input name="dueDate" id="mTkDueInp" type="date" value="${M.esc(tk && /^\d{4}-\d{2}-\d{2}$/.test(tk.dueDate || '') ? tk.dueDate : '')}" />
+            <input name="dueDate" id="mTkDueInp" type="date" value="${M.esc(initDueIso)}" />
             <div class="m-pills" style="margin-top:4px">
               <button type="button" class="m-pill" data-due-set="${today}">היום</button>
               <button type="button" class="m-pill" data-due-set="${M.addDaysIso(today, 1)}">מחר</button>
@@ -1690,10 +1740,9 @@
         }));
         const del = foot.querySelector('#mTkDelBtn');
         if (del && tk) del.addEventListener('click', async () => {
-          if (!confirm('למחוק את המשימה?')) return;
+          if (!(await M.confirmSheet('מחיקת משימה', `למחוק את "${tk.title}"?`, 'מחק', true))) return;
           M.state.tasks = M.state.tasks.filter(x => x.id !== tk.id);
           await M.saveBureauData({ tasks: M.state.tasks });
-          M.closeSheet();
           M.toast('המשימה נמחקה');
           M.renderCurrentView();
         });

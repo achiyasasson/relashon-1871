@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.0.0';
+  const APP_VERSION = '18.1.0';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -138,46 +138,40 @@
     }
   };
 
-  // ==================== ISRAEL TIMEZONE & DST HELPERS ====================
-  M.getTodayIsoIl = function () {
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Jerusalem',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).formatToParts(new Date());
-      const y = parts.find(p => p.type === 'year').value;
-      const m = parts.find(p => p.type === 'month').value;
-      const d = parts.find(p => p.type === 'day').value;
-      return `${y}-${m}-${d}`;
-    } catch (e) {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // ==================== ISRAEL TIMEZONE & DST HELPERS (MEMOIZED INTL) ====================
+  let FMT_DATE_IL = null, FMT_CLOCK_IL = null, FMT_HEB_CAL = null, FMT_HMS_IL = null, FMT_OFF_IL = null;
+  try {
+    FMT_DATE_IL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' });
+    FMT_CLOCK_IL = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    FMT_HEB_CAL = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' });
+    FMT_HMS_IL = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    FMT_OFF_IL = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', timeZoneName: 'shortOffset' });
+  } catch (e) {}
+
+  function formatDatePartsIl(dateObj) {
+    if (FMT_DATE_IL) {
+      const parts = FMT_DATE_IL.formatToParts(dateObj);
+      return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
     }
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  }
+
+  M.getTodayIsoIl = function () {
+    return formatDatePartsIl(new Date());
   };
 
   M.getNowClockIl = function () {
     try {
-      return new Intl.DateTimeFormat('he-IL', {
-        timeZone: 'Asia/Jerusalem',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      }).format(new Date());
-    } catch (e) {
-      const d = new Date();
-      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
+      if (FMT_CLOCK_IL) return FMT_CLOCK_IL.format(new Date());
+    } catch (e) {}
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
   M.getIsraelOffsetForDate = function (dateStr) {
     try {
       const base = dateStr ? new Date(dateStr + 'T12:00:00Z') : new Date();
-      const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Jerusalem',
-        timeZoneName: 'shortOffset'
-      }).formatToParts(base);
+      const parts = (FMT_OFF_IL || new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', timeZoneName: 'shortOffset' })).formatToParts(base);
       const tz = (parts.find(p => p.type === 'timeZoneName') || {}).value || 'GMT+2';
       const m = tz.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
       if (m) return `${m[1]}${String(m[2]).padStart(2, '0')}:${m[3] || '00'}`;
@@ -190,34 +184,24 @@
     try {
       const d = new Date(iso);
       if (isNaN(d.getTime())) return '';
-      return new Intl.DateTimeFormat('he-IL', {
-        timeZone: 'Asia/Jerusalem',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      }).format(d);
-    } catch (e) {
-      return String(iso).slice(11, 16);
-    }
+      if (FMT_CLOCK_IL) return FMT_CLOCK_IL.format(d);
+    } catch (e) {}
+    return String(iso).slice(11, 16);
   };
 
   M.getEventDateIso = function (ev) {
     if (!ev || !ev.start) return '';
     const s = String(ev.start);
     if (s.length === 10) return s;
+    if (ev._cachedDateIso && ev._cachedDateSrc === s) return ev._cachedDateIso;
+    let out = s.slice(0, 10);
     try {
       const d = new Date(s);
-      if (isNaN(d.getTime())) return s.slice(0, 10);
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Jerusalem',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).formatToParts(d);
-      return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
-    } catch (e) {
-      return s.slice(0, 10);
-    }
+      if (!isNaN(d.getTime())) out = formatDatePartsIl(d);
+    } catch (e) {}
+    ev._cachedDateSrc = s;
+    ev._cachedDateIso = out;
+    return out;
   };
 
   M.addDaysIso = function (iso, days) {
@@ -259,21 +243,22 @@
     return `${HE_DAYS_SHORT[dow]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
   };
 
+  const _hebDateCache = {};
   M.getHebrewCalendarDate = function (iso) {
+    const key = String(iso || M.getTodayIsoIl()).slice(0, 10);
+    if (_hebDateCache[key]) return _hebDateCache[key];
     try {
-      const [y, m, d] = String(iso || M.getTodayIsoIl()).split('-').map(Number);
+      const [y, m, d] = key.split('-').map(Number);
       const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-      return new Intl.DateTimeFormat('he-IL-u-ca-hebrew', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      }).format(dt);
+      const out = (FMT_HEB_CAL || new Intl.DateTimeFormat('he-IL-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' })).format(dt);
+      _hebDateCache[key] = out;
+      return out;
     } catch (e) {
       return '';
     }
   };
 
-  // ==================== TOAST, ALERT & SOUND ====================
+  // ==================== TOAST, ALERT, CONFIRM SHEET & SOUND ====================
   M.toast = function (msg, ms) {
     const el = document.getElementById('mToast');
     if (!el) return;
@@ -283,12 +268,37 @@
     M.toastTimer = setTimeout(() => el.classList.add('hidden'), ms || 2400);
   };
 
+  M.confirmSheet = function (title, msg, confirmLabel, isDanger) {
+    return new Promise(resolve => {
+      let settled = false;
+      const done = val => {
+        if (settled) return;
+        settled = true;
+        M.closeSheet();
+        resolve(val);
+      };
+      M.openSheet({
+        title: title || 'אישור פעולה',
+        html: `<p style="margin:0;font-size:15px;line-height:1.5">${M.esc(msg || '')}</p>`,
+        footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mConfNo">ביטול</button><button type="button" class="m-btn ${isDanger !== false ? 'm-btn-danger' : 'm-btn-primary'}" id="mConfYes">${M.esc(confirmLabel || 'אשר')}</button>`,
+        onMount(body, foot) {
+          foot.querySelector('#mConfNo').addEventListener('click', () => done(false));
+          foot.querySelector('#mConfYes').addEventListener('click', () => done(true));
+        },
+        onClose() { if (!settled) { settled = true; resolve(false); } }
+      });
+    });
+  };
+
+  M._audioCtx = null;
   M.playChime = function () {
     if (localStorage.getItem('relashon_sound_muted') === 'true') return;
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
-      const ctx = new Ctx();
+      if (!M._audioCtx) M._audioCtx = new Ctx();
+      if (M._audioCtx.state === 'suspended') M._audioCtx.resume().catch(() => {});
+      const ctx = M._audioCtx;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
@@ -303,7 +313,9 @@
     } catch (e) {}
   };
 
+  M._lastAlertAt = 0;
   M.showLiveAlert = function (title, msg, onClick) {
+    M._lastAlertAt = Date.now();
     const box = document.getElementById('mLiveAlert');
     const tEl = document.getElementById('mLiveAlertTitle');
     const mEl = document.getElementById('mLiveAlertMsg');
@@ -428,10 +440,11 @@
       M.state.fcmToken = fcmToken;
       try { localStorage.setItem('relashon_fcm_registered', '1'); } catch (e) {}
 
-      // Listen for foreground FCM messages once
+      // Listen for foreground FCM messages once (skip if Firestore already displayed an alert in last 3s)
       if (!M._fcmOnMessageBound) {
         M._fcmOnMessageBound = true;
         messaging.onMessage(payload => {
+          if (Date.now() - (M._lastAlertAt || 0) < 3000) return;
           const n = (payload && payload.notification) || (payload && payload.data) || {};
           if (n.title) M.showLiveAlert(n.title, n.body || '');
         });
@@ -613,19 +626,48 @@
     };
   };
 
+  M._dataVersion = 1;
+  M._contactIdxVer = 0;
+  M._contactByEmail = new Map();
+  M._contactByName = new Map();
+  M._contactByRole = new Map();
+  M._unifyCache = new WeakMap();
+  M._conflictsCache = { ver: 0, list: [] };
+
+  M.bumpDataVersion = function () {
+    M._dataVersion++;
+    M._unifyCache = new WeakMap();
+    M._conflictsCache.ver = 0;
+  };
+
+  function ensureContactIndex() {
+    if (M._contactIdxVer === M._dataVersion) return;
+    M._contactByEmail.clear();
+    M._contactByName.clear();
+    M._contactByRole.clear();
+    for (const c of M.state.contacts) {
+      const e1 = M.normEmail(c.email);
+      const e2 = M.normEmail(c.workEmail);
+      if (e1) M._contactByEmail.set(e1, c);
+      if (e2) M._contactByEmail.set(e2, c);
+      const fn = M.contactFullName(c).toLowerCase();
+      if (fn) M._contactByName.set(fn, c);
+      if (c.role) M._contactByRole.set(c.role.toLowerCase(), c);
+    }
+    M._contactIdxVer = M._dataVersion;
+  }
+
   M.findContactForAttendee = function (att) {
     if (!att) return null;
+    ensureContactIndex();
     const em = M.normEmail(att.email);
+    if (em && M._contactByEmail.has(em)) return M._contactByEmail.get(em);
     const name = String(att.displayName || att.name || '').trim().toLowerCase();
-    for (const c of M.state.contacts) {
-      if (em && (M.normEmail(c.email) === em || M.normEmail(c.workEmail) === em)) return c;
-    }
-    if (name) {
-      for (const c of M.state.contacts) {
-        const fn = M.contactFullName(c).toLowerCase();
-        if (fn && (fn === name || name.includes(fn) || fn.includes(name))) return c;
-        if (c.role && c.role.toLowerCase() === name) return c;
-      }
+    if (!name) return null;
+    if (M._contactByName.has(name)) return M._contactByName.get(name);
+    if (M._contactByRole.has(name)) return M._contactByRole.get(name);
+    for (const [fn, c] of M._contactByName.entries()) {
+      if (name.includes(fn) || fn.includes(name)) return c;
     }
     return null;
   };
@@ -655,6 +697,8 @@
 
   M.unifyAttendees = function (ev) {
     if (!ev || !Array.isArray(ev.attendees)) return [];
+    const cached = M._unifyCache.get(ev);
+    if (cached && cached.ver === M._dataVersion) return cached.list;
     const map = new Map();
     const overrides = M.state.rsvpOverrides || {};
     ev.attendees.forEach(a => {
@@ -684,13 +728,14 @@
         const cur = map.get(key);
         if (em && !cur.emails.includes(em)) cur.emails.push(em);
         cur.mergedCount += 1;
-        // Prefer definitive status over needsAction
         const rank = { accepted: 3, declined: 2, tentative: 2, needsAction: 1 };
         if (rank[status] > rank[cur.status]) cur.status = status;
         if (comment && !cur.comment) cur.comment = comment;
       }
     });
-    return Array.from(map.values());
+    const list = Array.from(map.values());
+    M._unifyCache.set(ev, { ver: M._dataVersion, list });
+    return list;
   };
 
   M.setRsvpStatus = async function (eventId, emails, newStatus, comment) {
@@ -720,6 +765,7 @@
     }
 
     M.state.rsvpOverrides = overrides;
+    M.bumpDataVersion();
     await M.saveBureauData({ rsvpOverrides: overrides, events: M.state.events });
     M.renderCurrentView();
   };
@@ -762,7 +808,7 @@
         if (matched.workEmail) targetEmails.push(M.normEmail(matched.workEmail));
       }
       const uniqueEmails = Array.from(new Set(targetEmails.filter(Boolean)));
-      const finalStatus = req.requestedStatus === 'tentative' ? 'declined' : req.requestedStatus;
+      const finalStatus = req.requestedStatus === 'tentative' ? 'tentative' : req.requestedStatus;
       const finalComment = req.requestedStatus === 'tentative'
         ? ('שולח נציג' + (req.reason ? ': ' + req.reason : ''))
         : (req.reason || '');
@@ -895,6 +941,7 @@
   };
 
   M.detectConflicts = function () {
+    if (M._conflictsCache.ver === M._dataVersion) return M._conflictsCache.list;
     const today = M.getTodayIsoIl();
     const limit = M.addDaysIso(today, 30);
     const timed = M.state.events
@@ -931,6 +978,7 @@
         }
       }
     }
+    M._conflictsCache = { ver: M._dataVersion, list: conflicts };
     return conflicts;
   };
 
@@ -1118,8 +1166,10 @@
   // ==================== FIRESTORE SAVE & APPS SCRIPT SYNC ====================
   M.cacheLocally = function () {
     try {
+      const uid = auth.currentUser ? auth.currentUser.uid : '';
       const payload = {
         savedAt: new Date().toISOString(),
+        uid,
         role: M.state.role,
         operationalMode: M.state.operationalMode,
         contacts: M.state.contacts,
@@ -1136,12 +1186,15 @@
       const raw = localStorage.getItem('relashon_m_cache_v17');
       if (!raw) return false;
       const d = JSON.parse(raw);
+      const uid = auth.currentUser ? auth.currentUser.uid : '';
+      if (!d || d.role !== M.state.role || (d.uid && uid && d.uid !== uid)) return false;
       if (Array.isArray(d.contacts)) M.state.contacts = d.contacts.map(M.normalizeContact).filter(Boolean);
       if (Array.isArray(d.events)) M.state.events = d.events;
       if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
       if (Array.isArray(d.tasks) && M.state.role === 'admin') M.state.tasks = d.tasks;
       if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
       M.state.lastSyncedAt = d.savedAt || '';
+      M.bumpDataVersion();
       return true;
     } catch (e) {
       return false;
@@ -1216,6 +1269,7 @@
         M.state.events = data.events;
       }
       M.state.lastSyncedAt = data.syncedAt || new Date().toISOString();
+      M.bumpDataVersion();
       M.cacheLocally();
 
       if (M.state.role === 'admin') {
@@ -1241,6 +1295,9 @@
     M.unsubs = [];
     M.intervals.forEach(id => clearInterval(id));
     M.intervals = [];
+    if (M._midnightTimer) { clearTimeout(M._midnightTimer); M._midnightTimer = null; }
+    if (M.toastTimer) { clearTimeout(M.toastTimer); M.toastTimer = null; }
+    if (M.alertTimer) { clearTimeout(M.alertTimer); M.alertTimer = null; }
   };
 
   M.upsertMyPresence = async function (extra) {
@@ -1281,6 +1338,7 @@
       if (isAdmin && Array.isArray(d.customTemplates)) M.state.customTemplates = d.customTemplates;
       if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
       M.state.lastSyncedAt = d.lastUpdated || new Date().toISOString();
+      M.bumpDataVersion();
       M.cacheLocally();
 
       if (firstMainSnap) {
@@ -1370,11 +1428,23 @@
       }, () => {}));
     }
 
-    // 5. Presence heartbeat & background live sync + meeting alerts
+    // 5. Presence heartbeat, live overview clock, background sync & meeting alerts
     M.upsertMyPresence();
+    M.intervals.push(setInterval(() => {
+      const clk = document.getElementById('mOverviewClock');
+      if (clk) clk.textContent = M.getNowClockIl();
+    }, 30000));
     M.intervals.push(setInterval(() => M.upsertMyPresence(), 180000));
     M.intervals.push(setInterval(() => M.syncLiveFromAppsScript(false), 300000));
     M.intervals.push(setInterval(() => M.runMeetingReminderCheck(), 60000));
+
+    // Prune stale daily notification keys in localStorage
+    try {
+      const todayKey = 'relashon_notified_' + M.getTodayIsoIl();
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('relashon_notified_') && k !== todayKey) localStorage.removeItem(k);
+      });
+    } catch (e) {}
 
     // Start background chat unread watcher (implemented in m-extra.js)
     if (typeof M.initChatWatcher === 'function') M.initChatWatcher();
@@ -1537,14 +1607,24 @@
   }
 
   M.signOut = async function () {
+    // Delete this device's FCM push token before signing out so logged-out device stops receiving pushes
+    if (M.state.email && auth.currentUser) {
+      try {
+        await db.collection('push_tokens').doc(`${M.state.email}__${M.getDeviceId()}`).delete();
+      } catch (e) {}
+    }
     M.clearListeners();
+    if (M.closeChatOverlay) M.closeChatOverlay();
+    if (M.closeBirthdayModal) M.closeBirthdayModal();
     try {
-      ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url'].forEach(k => localStorage.removeItem(k));
+      ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url', 'relashon_fcm_registered'].forEach(k => localStorage.removeItem(k));
     } catch (e) {}
     M.state.role = null;
+    M.state.fcmToken = '';
     M.state.contacts = [];
     M.state.events = [];
     M.state.tasks = [];
+    M.bumpDataVersion();
     M.closeDrawer();
     M.closeSheet();
     await auth.signOut();
@@ -1632,6 +1712,7 @@
     try { history.pushState({ relashonOverlay: kind }, ''); } catch (e) {}
   }
 
+  M._sheetOnClose = null;
   M.openSheet = function (opts) {
     const bd = document.getElementById('mSheetBackdrop');
     const sh = document.getElementById('mSheet');
@@ -1647,6 +1728,7 @@
     if (opts.footerHtml) { foot.innerHTML = opts.footerHtml; foot.classList.remove('hidden'); }
     else { foot.innerHTML = ''; foot.classList.add('hidden'); }
 
+    M._sheetOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
     bd.classList.remove('hidden');
     sh.classList.remove('hidden');
     if (!_overlayStack.includes('sheet')) pushOverlay('sheet');
@@ -1657,6 +1739,9 @@
     document.getElementById('mSheetBackdrop').classList.add('hidden');
     document.getElementById('mSheet').classList.add('hidden');
     _overlayStack = _overlayStack.filter(x => x !== 'sheet');
+    const cb = M._sheetOnClose;
+    M._sheetOnClose = null;
+    if (cb) try { cb(); } catch (e) {}
   };
 
   M.openDrawer = function () {
@@ -1809,16 +1894,20 @@
       setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
     });
 
-    // Hardware Back Button support
+    // Hardware Back Button support (handles game modal, birthday modal, sheet, drawer, and in-chat room back)
     window.addEventListener('popstate', () => {
-      if (document.getElementById('mBirthdayModal') && M.closeBirthdayModal) {
+      const gm = document.getElementById('yonatanGameModal');
+      if (gm && !gm.classList.contains('hidden') && window.closeYonatanGameModal) {
+        window.closeYonatanGameModal();
+      } else if (document.getElementById('mBirthdayModal') && M.closeBirthdayModal) {
         M.closeBirthdayModal();
       } else if (!document.getElementById('mSheet').classList.contains('hidden')) {
         M.closeSheet();
       } else if (!document.getElementById('mDrawer').classList.contains('hidden')) {
         M.closeDrawer();
-      } else if (!document.getElementById('mChatOverlay').classList.contains('hidden') && M.closeChatOverlay) {
-        M.closeChatOverlay();
+      } else if (!document.getElementById('mChatOverlay').classList.contains('hidden')) {
+        if (M.handleChatBack && M.handleChatBack()) return;
+        if (M.closeChatOverlay) M.closeChatOverlay();
       }
     });
 

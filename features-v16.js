@@ -307,6 +307,8 @@
     var btn = document.getElementById('rsvpReqSubmitBtn');
     if (btn) btn.disabled = true;
 
+    var reqEventTitle = String(_rsvpReqCtx.eventTitle || '').slice(0, 120);
+    var reqStatusCopy = _rsvpReqStatus;
     db.collection('rsvp_change_requests').add({
       eventId: String(_rsvpReqCtx.eventId).slice(0, 200),
       eventTitle: String(_rsvpReqCtx.eventTitle).slice(0, 200),
@@ -322,6 +324,14 @@
       if (btn) btn.disabled = false;
       window.closeRsvpChangeRequestModal();
       _toast('✅ בקשת השינוי נשלחה לרל״ש 187! תקבל עדכון לאחר האישור.', 'success');
+      if (typeof window.relashonSendCloudPush === 'function') {
+        window.relashonSendCloudPush({
+          target: 'admin',
+          title: '📋 בקשת שינוי הגעה — ' + reqName,
+          body: _statusHe(reqStatusCopy) + ' • ' + reqEventTitle + (reason ? ' — ' + reason.slice(0, 90) : ''),
+          tag: 'rsvp-req'
+        });
+      }
     }).catch(function (err) {
       if (btn) btn.disabled = false;
       console.warn('RSVP change request error:', err);
@@ -340,10 +350,6 @@
     if (!rsvpTab) return;
     var panel = document.getElementById('v16AdminRsvpReqPanel');
     var pending = _liveRsvpRequests.filter(function (r) { return r.status === 'pending'; });
-
-    // Update RSVP nav dot if present
-    var mobDot = document.getElementById('mobileRsvpPendingDot');
-    if (mobDot && window.currentUserRole === 'admin' && pending.length > 0) mobDot.classList.remove('hidden');
 
     if (window.currentUserRole !== 'admin' || pending.length === 0) {
       if (panel) panel.remove();
@@ -509,14 +515,20 @@
   }
 
   /* ==========================================================================
-   * 2. CALENDAR CONFLICT DETECTOR (Overlapping Meetings for Same Officer/Role)
+   * 2. CALENDAR CONFLICT DETECTOR (Memoized Overlapping Meetings)
    * ========================================================================== */
+  var _conflictsMemoKey = '';
+  var _conflictsMemoVal = [];
   window.detectCalendarConflicts = function () {
     if (typeof getBrigadeEvents !== 'function') return [];
+    var allEvs = getBrigadeEvents() || [];
     var now = new Date();
     now.setHours(0, 0, 0, 0);
+    var firstEv = allEvs[0], lastEv = allEvs[allEvs.length - 1];
+    var memoKey = now.getTime() + '|' + allEvs.length + '|' + (firstEv && firstEv.id || '') + '|' + (lastEv && lastEv.id || '') + '|' + (lastEv && lastEv.start || '');
+    if (memoKey === _conflictsMemoKey) return _conflictsMemoVal;
     var cutoff = new Date(now.getTime() + 30 * 86400000);
-    var timed = getBrigadeEvents().filter(function (ev) {
+    var timed = allEvs.filter(function (ev) {
       if (!ev || ev.allDay || !ev.start || String(ev.start).indexOf('T') === -1) return false;
       var s = new Date(ev.start);
       return !isNaN(s.getTime()) && s >= now && s <= cutoff;
@@ -574,6 +586,8 @@
         }
       }
     });
+    _conflictsMemoKey = memoKey;
+    _conflictsMemoVal = conflicts;
     return conflicts;
   };
 
@@ -1084,11 +1098,121 @@
     };
   }
 
+  /* ==========================================================================
+   * 6. DESKTOP CLOUD PUSH (FCM HTTP v1 PARITY WITH MOBILE)
+   * ========================================================================== */
+  var _FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
+  var _desktopFcmBound = false;
+  var _desktopFcmRegistered = false;
+
+  function _getDesktopDeviceId() {
+    try {
+      var id = localStorage.getItem('relashon_device_id');
+      if (!id) {
+        id = 'd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem('relashon_device_id', id);
+      }
+      return id;
+    } catch (e) {
+      return 'd_desktop';
+    }
+  }
+
+  function _getDesktopPushBackendUrl() {
+    if (window.currentUserRole === 'admin') {
+      try {
+        var u1 = localStorage.getItem('relashon_cloud_url');
+        if (u1 && u1.indexOf('https://') === 0) return u1.trim();
+      } catch (e) {}
+      if (typeof DEFAULT_LIVE_SYNC_URL === 'string' && DEFAULT_LIVE_SYNC_URL.indexOf('https://') === 0) return DEFAULT_LIVE_SYNC_URL;
+    }
+    if (typeof _viewerSyncEndpointUrl === 'string' && _viewerSyncEndpointUrl.indexOf('https://') === 0) return _viewerSyncEndpointUrl;
+    try {
+      var u2 = localStorage.getItem('relashon_cloud_url');
+      if (u2 && u2.indexOf('https://') === 0) return u2.trim();
+    } catch (e) {}
+    return typeof DEFAULT_LIVE_SYNC_URL === 'string' ? DEFAULT_LIVE_SYNC_URL : '';
+  }
+
+  window.relashonSendCloudPush = function (payload) {
+    try {
+      var url = _getDesktopPushBackendUrl();
+      var u = _user();
+      if (!url || !u || typeof u.getIdToken !== 'function') return Promise.resolve({ status: 'skipped' });
+      return u.getIdToken().then(function (idToken) {
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(Object.assign({ action: 'send_push', idToken: idToken }, payload || {}))
+        }).then(function (r) { return r.json(); });
+      }).catch(function () { return { status: 'error' }; });
+    } catch (e) {
+      return Promise.resolve({ status: 'error' });
+    }
+  };
+
+  window.relashonRegisterDesktopFcm = function () {
+    if (_desktopFcmRegistered) return Promise.resolve();
+    try {
+      var db = _db(), u = _user();
+      if (!db || !u || !u.email) return Promise.resolve();
+      if (!('Notification' in window) || Notification.permission !== 'granted') return Promise.resolve();
+      if (!('serviceWorker' in navigator) || !window.firebase || typeof firebase.messaging !== 'function') return Promise.resolve();
+      if (typeof firebase.messaging.isSupported === 'function' && !firebase.messaging.isSupported()) return Promise.resolve();
+      _desktopFcmRegistered = true;
+      return navigator.serviceWorker.register('./sw.js').then(function () {
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) {
+        var messaging = firebase.messaging();
+        return messaging.getToken({ vapidKey: _FCM_VAPID_KEY, serviceWorkerRegistration: reg }).then(function (token) {
+          if (!token || token.length < 20) return;
+          var emailLow = u.email.toLowerCase().trim();
+          var docId = emailLow + '__' + _getDesktopDeviceId();
+          db.collection('push_tokens').doc(docId).set({
+            token: token,
+            email: emailLow,
+            role: window.currentUserRole === 'admin' ? 'admin' : 'viewer',
+            platform: 'desktop-web',
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          }).catch(function () {});
+          if (!_desktopFcmBound) {
+            _desktopFcmBound = true;
+            messaging.onMessage(function (payload) {
+              var n = (payload && payload.notification) || (payload && payload.data) || {};
+              if (n.title && typeof window.showLiveAlertBanner === 'function') {
+                window.showLiveAlertBanner('🔔', n.title, n.body || '', '', null);
+              }
+            });
+          }
+        });
+      }).catch(function () { _desktopFcmRegistered = false; });
+    } catch (e) {
+      _desktopFcmRegistered = false;
+      return Promise.resolve();
+    }
+  };
+
+  window.relashonCleanupV16Listeners = function (removeToken) {
+    if (_rsvpReqUnsub) { try { _rsvpReqUnsub(); } catch (e) {} _rsvpReqUnsub = null; }
+    _knownRsvpReqIds = null;
+    _liveRsvpRequests = [];
+    _desktopFcmRegistered = false;
+    if (removeToken) {
+      try {
+        var db = _db(), u = _user();
+        if (db && u && u.email) {
+          db.collection('push_tokens').doc(u.email.toLowerCase().trim() + '__' + _getDesktopDeviceId()).delete().catch(function () {});
+        }
+      } catch (e) {}
+    }
+  };
+
   // Bootstrap once DOM & Auth settle
   function _bootstrapV16() {
     _updateOfflineBanner();
     _injectHeaderControls();
     if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
+    if (window.currentUserRole) window.relashonRegisterDesktopFcm();
   }
 
   if (document.readyState === 'loading') {
@@ -1097,14 +1221,13 @@
     setTimeout(_bootstrapV16, 250);
   }
 
-  // Watch for auth/role becoming ready (handles late login cleanly, no hard 36s timeout)
+  // Watch for auth/role becoming ready — clears cleanly for BOTH admin and viewer!
   var _roleCheck = setInterval(function () {
     if (window.currentUserRole) {
       _injectHeaderControls();
-      if (window.currentUserRole === 'admin') {
-        _startAdminRsvpRequestsListener();
-        clearInterval(_roleCheck);
-      }
+      if (window.currentUserRole === 'admin') _startAdminRsvpRequestsListener();
+      window.relashonRegisterDesktopFcm();
+      clearInterval(_roleCheck);
     }
   }, 1000);
 })();

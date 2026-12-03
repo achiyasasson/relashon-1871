@@ -758,7 +758,6 @@ body.ops-mode .m-ops-hide { display: none !important; }
 .m-tag-amber { background: var(--amber-soft); color: var(--amber); }
 .m-tag-red { background: var(--red-soft); color: var(--red); }
 .m-tag-purple { background: var(--purple-soft); color: var(--purple); }
-.m-tag-pink { background: var(--pink-soft); color: var(--pink); }
 .m-tag-gray { background: var(--surface-3); color: var(--text-2); }
 
 /* Empty State */
@@ -828,13 +827,18 @@ html.dark .m-hero {
   gap: 8px;
 }
 .m-kpi {
+  position: relative;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
   border-radius: var(--radius-md);
   padding: 12px 10px;
   text-align: center;
   box-shadow: var(--shadow-sm);
 }
+.m-kpi.kpi-amber { border-top-color: var(--amber); }
+.m-kpi.kpi-emerald { border-top-color: var(--emerald); }
 .m-kpi-val { font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .m-kpi-lbl { font-size: 11.5px; color: var(--text-3); margin-top: 3px; font-weight: 600; }
 
@@ -848,7 +852,6 @@ html.dark .m-hero {
   display: flex;
 }
 .m-progress-green { background: var(--emerald); height: 100%; }
-.m-progress-amber { background: var(--amber); height: 100%; }
 .m-progress-red { background: var(--red); height: 100%; }
 
 /* ==================== CALENDAR ==================== */
@@ -2010,15 +2013,6 @@ html.dark .m-chat-pin-bar { background: #182229; color: #e9edef; border-bottom-c
   font-size: 11.5px;
   font-weight: 800;
 }
-
-/* Upgraded KPI cards (luxury glass accent like desktop) */
-.m-kpi {
-  position: relative;
-  overflow: hidden;
-  border-top: 3px solid var(--primary);
-}
-.m-kpi.kpi-amber { border-top-color: var(--amber); }
-.m-kpi.kpi-emerald { border-top-color: var(--emerald); }
 
 /* ==================== STATUS HALOS AROUND PEOPLE (RSVP & OFFICERS) ==================== */
 .m-person-avatar {
