@@ -1,4 +1,4 @@
-const CACHE_NAME = 'relashon-187-v97';
+﻿const CACHE_NAME = 'relashon-187-maint-v98';
 const ICON_URL = './icon-192.png';
 
 self.addEventListener('install', function () {
@@ -43,7 +43,7 @@ self.addEventListener('fetch', function (event) {
 function showSafeNotification(title, body, url, tag) {
   var absIcon = new URL(ICON_URL, self.registration.scope).href;
   var fullOpts = {
-    body: body || 'עדכון חדש ממערכת לשכת חטיבה 187',
+    body: body || '׳¢׳“׳›׳•׳ ׳—׳“׳© ׳׳׳¢׳¨׳›׳× ׳׳©׳›׳× ׳—׳˜׳™׳‘׳” 187',
     icon: absIcon,
     badge: absIcon,
     dir: 'rtl',
@@ -51,9 +51,9 @@ function showSafeNotification(title, body, url, tag) {
     tag: tag || ('relashon-' + Date.now()),
     data: { url: url || './mobile.html' }
   };
-  return self.registration.showNotification(title || 'רל״שון 187', fullOpts)
+  return self.registration.showNotification(title || '׳¨׳׳´׳©׳•׳ 187', fullOpts)
     .catch(function () {
-      return self.registration.showNotification(title || 'רל״שון 187', {
+      return self.registration.showNotification(title || '׳¨׳׳´׳©׳•׳ 187', {
         body: body || '',
         icon: absIcon
       });
@@ -64,12 +64,12 @@ self.addEventListener('push', function (event) {
   var data = {};
   if (event.data) {
     try { data = event.data.json(); }
-    catch (e) { data = { title: 'רל״שון 187', body: event.data.text() }; }
+    catch (e) { data = { title: '׳¨׳׳´׳©׳•׳ 187', body: event.data.text() }; }
   }
   event.waitUntil(
     showSafeNotification(
-      data.title || 'רל״שון 187 • התראה חדשה',
-      data.body || 'עדכון חדש ממערכת לשכת חטיבה 187',
+      data.title || '׳¨׳׳´׳©׳•׳ 187 ג€¢ ׳”׳×׳¨׳׳” ׳—׳“׳©׳”',
+      data.body || '׳¢׳“׳›׳•׳ ׳—׳“׳© ׳׳׳¢׳¨׳›׳× ׳׳©׳›׳× ׳—׳˜׳™׳‘׳” 187',
       (data.data && data.data.url) || './mobile.html',
       data.tag
     )
