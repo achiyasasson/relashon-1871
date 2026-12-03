@@ -1303,7 +1303,7 @@ html.dark .m-hero {
   text-align: center;
 }
 
-/* ==================== FULLSCREEN WHATSAPP-STYLE BRIGADE CHAT ==================== */
+/* ==================== FULLSCREEN AUTHENTIC WHATSAPP UI ==================== */
 .m-fullscreen-overlay {
   position: fixed;
   inset: 0;
@@ -1324,93 +1324,202 @@ html.dark .m-fullscreen-overlay { background: #0b141a; }
   padding-bottom: var(--safe-bottom);
 }
 
-.m-chat-header {
-  min-height: 58px;
-  padding: var(--top-pad) 10px 8px;
-  background: #075e54;
-  color: #fff;
+/* WhatsApp Modern List Header (White + Signature WhatsApp Green Title / Dark #0b141a) */
+.m-wa-list-header {
+  padding: var(--top-pad) 14px 8px;
+  background: #ffffff;
+  color: #111b21;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+html.dark .m-wa-list-header {
+  background: #0b141a;
+  color: #e9edef;
+}
+.m-wa-brand-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #1dab61;
+  letter-spacing: -0.3px;
+}
+html.dark .m-wa-brand-title { color: #e9edef; }
+
+.m-wa-search-wrap {
+  padding: 4px 14px 10px;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+html.dark .m-wa-search-wrap { background: #0b141a; }
+
+.m-wa-search-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.m-wa-search-pill input {
+  width: 100%;
+  height: 40px;
+  padding: 0 38px 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #f0f2f5;
+  color: #111b21;
+  font-size: 14.5px;
+  outline: none;
+}
+html.dark .m-wa-search-pill input {
+  background: #202c33;
+  color: #e9edef;
+}
+.m-wa-search-pill svg {
+  position: absolute;
+  right: 13px;
+  color: #667781;
+  pointer-events: none;
+}
+
+.m-wa-filter-chips {
+  display: flex;
+  gap: 7px;
+  padding: 0 14px 10px;
+  background: #ffffff;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(17, 27, 33, 0.06);
+}
+.m-wa-filter-chips::-webkit-scrollbar { display: none; }
+html.dark .m-wa-filter-chips {
+  background: #0b141a;
+  border-bottom-color: rgba(134, 150, 160, 0.14);
+}
+.m-wa-chip {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #f0f2f5;
+  color: #54656f;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+}
+html.dark .m-wa-chip { background: #202c33; color: #8696a0; }
+.m-wa-chip.active {
+  background: #d8fdd2;
+  color: #15603e;
+  font-weight: 700;
+}
+html.dark .m-wa-chip.active { background: #0a332c; color: #25d366; }
+
+/* WhatsApp Conversation Top Header */
+.m-chat-header {
+  min-height: 58px;
+  padding: var(--top-pad) 6px 8px;
+  background: #ffffff;
+  color: #111b21;
+  border-bottom: 1px solid rgba(17, 27, 33, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+  z-index: 4;
 }
 html.dark .m-chat-header {
-  background: #1f2c34;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: #0b141a;
+  color: #e9edef;
+  border-bottom-color: rgba(134, 150, 160, 0.16);
 }
-.m-chat-header .m-icon-btn { color: #fff; }
-.m-chat-header .m-subtle { color: rgba(255, 255, 255, 0.78); }
+.m-chat-header .m-icon-btn { color: #111b21; width: 38px; height: 38px; }
+html.dark .m-chat-header .m-icon-btn { color: #e9edef; }
+.m-chat-header .m-subtle { color: #667781; }
+html.dark .m-chat-header .m-subtle { color: #8696a0; }
 
+/* Room List Items (WhatsApp divider only under text, 52px avatar) */
 .m-chat-list {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  background: var(--surface);
+  background: #ffffff;
   display: flex;
   flex-direction: column;
-  padding-bottom: 84px;
+  padding-bottom: 88px;
 }
+html.dark .m-chat-list { background: #0b141a; }
 
 .m-room-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: 13px;
+  padding: 0 14px;
+  background: transparent;
   text-align: right;
   width: 100%;
 }
-.m-room-item:active { background: var(--surface-2); }
+.m-room-item:active { background: rgba(17, 27, 33, 0.05); }
+html.dark .m-room-item:active { background: rgba(255, 255, 255, 0.05); }
+
+.m-room-main {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(17, 27, 33, 0.07);
+}
+html.dark .m-room-main { border-bottom-color: rgba(134, 150, 160, 0.12); }
+
 .m-room-unread-dot {
-  min-width: 22px;
-  height: 22px;
+  min-width: 21px;
+  height: 21px;
   padding: 0 6px;
   border-radius: 999px;
-  background: #25d366;
+  background: #1dab61;
   color: #fff;
   font-size: 11px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 .m-wa-fab {
   position: fixed;
   left: 18px;
-  bottom: calc(18px + var(--safe-bottom));
+  bottom: calc(20px + var(--safe-bottom));
   z-index: 78;
   width: 56px;
   height: 56px;
-  border-radius: 18px;
-  background: #25d366;
+  border-radius: 16px;
+  background: #1dab61;
   color: #fff;
-  font-size: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 22px rgba(37, 211, 102, 0.42);
+  box-shadow: 0 6px 20px rgba(29, 171, 97, 0.42);
 }
 
+/* Authentic WhatsApp Doodle Wallpaper Background */
 .m-chat-messages {
   position: relative;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  padding: 10px 10px 16px;
+  padding: 10px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   background-color: #efeae2;
-  background-image: radial-gradient(rgba(11, 20, 26, 0.06) 1px, transparent 1px);
-  background-size: 18px 18px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23667781' stroke-width='1.2' opacity='0.14'%3E%3Cpath d='M16 20h14a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H21l-5 4v-4a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='82' cy='26' r='8'/%3E%3Cpath d='M79 25h.01M85 25h.01M79 29c1.5 1.5 4.5 1.5 6 0'/%3E%3Cpath d='M24 78l4-8 4 8 8 1-6 6 1.5 8-7.5-4-7.5 4 1.5-8-6-6z'/%3E%3Cpath d='M84 74c2.5-3 7.5-2.5 8 1.5.5 4.5-6 8.5-8 10.5-2-2-8.5-6-8-10.5.5-4 5.5-4.5 8-1.5z'/%3E%3Crect x='52' y='48' width='14' height='18' rx='3'/%3E%3Ccircle cx='59' cy='62' r='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 130px 130px;
 }
 html.dark .m-chat-messages {
   background-color: #0b141a;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%238696a0' stroke-width='1.2' opacity='0.11'%3E%3Cpath d='M16 20h14a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H21l-5 4v-4a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='82' cy='26' r='8'/%3E%3Cpath d='M79 25h.01M85 25h.01M79 29c1.5 1.5 4.5 1.5 6 0'/%3E%3Cpath d='M24 78l4-8 4 8 8 1-6 6 1.5 8-7.5-4-7.5 4 1.5-8-6-6z'/%3E%3Cpath d='M84 74c2.5-3 7.5-2.5 8 1.5.5 4.5-6 8.5-8 10.5-2-2-8.5-6-8-10.5.5-4 5.5-4.5 8-1.5z'/%3E%3Crect x='52' y='48' width='14' height='18' rx='3'/%3E%3Ccircle cx='59' cy='62' r='1'/%3E%3C/g%3E%3C/svg%3E");
 }
 .m-chat-messages.wp-olive { background-color: #162118; }
 .m-chat-messages.wp-night { background-color: #070d19; }
@@ -1419,18 +1528,18 @@ html.dark .m-chat-messages {
 
 .m-chat-date-pill {
   align-self: center;
-  margin: 8px 0 4px;
+  margin: 8px 0 6px;
   padding: 4px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.88);
-  color: #475569;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #54656f;
   font-size: 11.5px;
-  font-weight: 700;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  font-weight: 600;
+  box-shadow: 0 1px 1.5px rgba(11, 20, 26, 0.1);
 }
 html.dark .m-chat-date-pill {
   background: #182229;
-  color: #94a3b8;
+  color: #8696a0;
 }
 
 .m-msg-row {
@@ -1438,10 +1547,11 @@ html.dark .m-chat-date-pill {
   align-items: flex-end;
   gap: 6px;
   width: 100%;
+  margin-top: 5px;
 }
-.m-msg-row.mine { justify-content: flex-start; }
-.m-msg-row.other { justify-content: flex-end; }
-.m-msg-row.grouped { margin-top: -1px; }
+.m-msg-row.mine { justify-content: flex-start; padding-right: 4px; }
+.m-msg-row.other { justify-content: flex-end; padding-left: 4px; }
+.m-msg-row.grouped { margin-top: 1px; }
 
 .m-msg-mini-av {
   width: 28px;
@@ -1465,25 +1575,23 @@ html.dark .m-chat-date-pill {
   max-width: 82%;
 }
 
+/* WhatsApp Bubbles with Real Corner Tails */
 .m-msg-bubble {
   position: relative;
-  padding: 7px 11px 6px;
-  border-radius: 14px;
+  padding: 6px 10px 6px;
+  border-radius: 12px;
   background: #ffffff;
   color: #111b21;
   word-break: break-word;
   white-space: pre-wrap;
   font-size: 14.5px;
-  line-height: 1.4;
-  box-shadow: 0 1px 1.5px rgba(11, 20, 26, 0.13);
+  line-height: 1.38;
+  box-shadow: 0 1px 1px rgba(11, 20, 26, 0.13);
 }
 html.dark .m-msg-bubble {
   background: #202c33;
   color: #e9edef;
 }
-.m-msg-row.other:not(.grouped) .m-msg-bubble { border-top-left-radius: 3px; }
-.m-msg-row.mine:not(.grouped) .m-msg-bubble { border-top-right-radius: 3px; }
-
 .m-msg-row.mine .m-msg-bubble {
   background: #d9fdd3;
   color: #111b21;
@@ -1493,31 +1601,60 @@ html.dark .m-msg-row.mine .m-msg-bubble {
   color: #e9edef;
 }
 
+/* Top corner bubble tails on first message of a group */
+.m-msg-row.mine:not(.grouped) .m-msg-bubble { border-top-right-radius: 0; }
+.m-msg-row.mine:not(.grouped) .m-msg-bubble::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #d9fdd3;
+  border-left: 8px solid transparent;
+}
+html.dark .m-msg-row.mine:not(.grouped) .m-msg-bubble::before { border-top-color: #005c4b; }
+
+.m-msg-row.other:not(.grouped) .m-msg-bubble { border-top-left-radius: 0; }
+.m-msg-row.other:not(.grouped) .m-msg-bubble::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #ffffff;
+  border-right: 8px solid transparent;
+}
+html.dark .m-msg-row.other:not(.grouped) .m-msg-bubble::before { border-top-color: #202c33; }
+
 .m-msg-sender {
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 12.5px;
+  font-weight: 700;
   margin-bottom: 2px;
 }
 .m-msg-quote {
   font-size: 12px;
   padding: 5px 8px;
   margin-bottom: 5px;
-  border-right: 3px solid #06cf9c;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 6px;
+  border-right: 3.5px solid #06cf9c;
+  background: rgba(0, 0, 0, 0.055);
+  border-radius: 7px;
 }
 html.dark .m-msg-quote { background: rgba(0, 0, 0, 0.24); }
+.m-msg-body-line { display: inline; }
 .m-msg-meta {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
+  gap: 3px;
+  float: left;
+  margin: 5px 10px -2px 0;
   font-size: 10.5px;
-  color: rgba(17, 27, 33, 0.55);
-  margin-top: 2px;
+  color: rgba(17, 27, 33, 0.52);
+  font-variant-numeric: tabular-nums;
 }
-html.dark .m-msg-meta { color: rgba(233, 237, 239, 0.6); }
-.m-wa-ticks { color: #34b7f1; font-weight: 800; letter-spacing: -1.5px; }
+html.dark .m-msg-meta { color: rgba(233, 237, 239, 0.58); }
+.m-wa-ticks { color: #53bdeb; font-weight: 800; letter-spacing: -1.5px; font-size: 12px; }
 
 .m-msg-reactions {
   display: flex;
@@ -1531,44 +1668,47 @@ html.dark .m-msg-meta { color: rgba(233, 237, 239, 0.6); }
 .m-react-pill {
   padding: 2px 7px;
   border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  border: 1px solid rgba(17, 27, 33, 0.12);
   font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
-.m-react-pill.mine { border-color: #25d366; background: rgba(37, 211, 102, 0.16); }
+html.dark .m-react-pill { background: #202c33; border-color: rgba(134, 150, 160, 0.25); }
+.m-react-pill.mine { border-color: #1dab61; background: #d8fdd2; color: #111b21; }
+html.dark .m-react-pill.mine { background: #0a332c; color: #e9edef; }
 
 .m-chat-scroll-btn {
   position: absolute;
   left: 14px;
-  bottom: 74px;
+  bottom: 72px;
   z-index: 12;
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-md);
+  background: #ffffff;
+  color: #54656f;
+  border: 1px solid rgba(17, 27, 33, 0.1);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 17px;
   font-weight: 800;
 }
+html.dark .m-chat-scroll-btn { background: #202c33; color: #aebac1; border-color: rgba(134, 150, 160, 0.2); }
 
+/* Floating WhatsApp Composer on top of wallpaper */
 .m-chat-composer {
-  background: #f0f2f5;
-  padding: 7px 8px 8px;
+  background: transparent;
+  padding: 5px 8px 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   flex-shrink: 0;
 }
-html.dark .m-chat-composer { background: #1f2c34; }
 .m-chat-composer-row {
   display: flex;
   align-items: flex-end;
@@ -1580,55 +1720,60 @@ html.dark .m-chat-composer { background: #1f2c34; }
   align-items: flex-end;
   gap: 2px;
   background: #ffffff;
-  border-radius: 24px;
-  padding: 3px 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  border-radius: 26px;
+  padding: 4px 8px;
+  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.14);
 }
-html.dark .m-chat-input-box { background: #2a3942; }
+html.dark .m-chat-input-box { background: #202c33; }
 .m-chat-input {
   flex: 1;
-  min-height: 38px;
+  min-height: 36px;
   max-height: 112px;
-  padding: 8px 6px;
+  padding: 7px 6px;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: #111b21;
   resize: none;
   outline: none;
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.35;
 }
+html.dark .m-chat-input { color: #e9edef; }
 .m-wa-send-btn {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: #25d366;
+  background: #1dab61;
   color: #fff;
-  font-size: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(37, 211, 102, 0.35);
+  box-shadow: 0 3px 10px rgba(29, 171, 97, 0.38);
 }
 .m-chat-tray {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 4px 2px;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
+html.dark .m-chat-tray { background: #1f2c34; }
 .m-chat-pin-bar {
-  padding: 7px 12px;
-  background: var(--surface);
-  color: var(--text);
-  border-bottom: 1px solid var(--border);
-  border-right: 4px solid #25d366;
+  padding: 8px 14px;
+  background: #ffffff;
+  color: #111b21;
+  border-bottom: 1px solid rgba(17, 27, 33, 0.08);
+  border-right: 4px solid #1dab61;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 12.5px;
 }
+html.dark .m-chat-pin-bar { background: #182229; color: #e9edef; border-bottom-color: rgba(134, 150, 160, 0.15); }
 
 /* ==================== YONATAN GAME 2.0 MOBILE MODAL (ZERO STRETCH!) ==================== */
 .m-game-modal {

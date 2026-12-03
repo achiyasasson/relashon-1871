@@ -317,8 +317,8 @@
           <div class="m-msg-wrap">
             <div class="m-msg-bubble" data-msg-tap="${M.esc(m.id)}">
               ${!mine && !grouped ? `<div class="m-msg-sender" style="color:${senderColor(em)}">${M.esc(m.senderName || m.senderEmail)}</div>` : ''}
-              <div>${formatChatText(m.text)}</div>
-              <div class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span class="m-wa-ticks">✓✓</span>' : ''}</div>
+              <span class="m-msg-body-line">${formatChatText(m.text)}</span>
+              <span class="m-msg-meta"><span>${M.esc(ts)}</span>${mine ? '<span class="m-wa-ticks">✓✓</span>' : ''}</span>
             </div>
             ${reactHtml}
           </div>
@@ -428,27 +428,47 @@
     const nowMs = Date.now();
 
     if (!chat.activeRoomId) {
-      // WhatsApp-style Room List Screen
+      // Authentic WhatsApp Chats List Screen
+      if (!chat.roomFilter) chat.roomFilter = 'all';
       const q = chat.roomSearch.trim().toLowerCase();
-      const rooms = chat.rooms.filter(r => !q || roomDisplayTitle(r).toLowerCase().includes(q) || String(r.lastMessage || '').toLowerCase().includes(q));
+      const rooms = chat.rooms.filter(r => {
+        const upd = r.updatedAt && r.updatedAt.toMillis ? r.updatedAt.toMillis() : 0;
+        const unread = upd > (readMap[r.id] || 0) && M.normEmail(r.lastSenderEmail) !== M.state.email;
+        if (chat.roomFilter === 'unread' && !unread) return false;
+        if (chat.roomFilter === 'groups' && r.id !== 'room_general' && r.type !== 'group') return false;
+        if (chat.roomFilter === 'dm' && r.type !== 'dm') return false;
+        if (q && !roomDisplayTitle(r).toLowerCase().includes(q) && !String(r.lastMessage || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
       root.innerHTML = `
-        <div class="m-chat-header">
+        <div class="m-wa-list-header">
+          <span class="m-wa-brand-title">צ׳אט 187</span>
           <div class="m-row">
-            <button type="button" class="m-icon-btn" id="mChatCloseBtn" aria-label="סגור">✕</button>
-            <strong style="font-size:17px">צ׳אט חטיבת 187</strong>
-          </div>
-          <div class="m-row">
-            <button type="button" class="m-icon-btn" id="mChatPrefsBtn" title="הגדרות וזמינות">⚙️</button>
+            <button type="button" class="m-icon-btn" id="mChatPrefsBtn" title="הגדרות וזמינות">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button type="button" class="m-icon-btn" id="mChatCloseBtn" aria-label="חזור לאתר" title="חזור לאתר">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
         </div>
-        <div style="padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border)">
-          <div class="m-search-bar"><span class="m-search-ico">🔍</span><input id="mChatRoomSrch" type="search" placeholder="חפש שיחה או הודעה..." value="${M.esc(chat.roomSearch)}" /></div>
+        <div class="m-wa-search-wrap">
+          <div class="m-wa-search-pill">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="mChatRoomSrch" type="search" placeholder="חפש..." value="${M.esc(chat.roomSearch)}" />
+          </div>
+        </div>
+        <div class="m-wa-filter-chips">
+          ${[['all', 'הכל'], ['unread', 'לא נקראו'], ['groups', 'קבוצות'], ['dm', 'אישי']].map(([k, l]) =>
+            `<button type="button" class="m-wa-chip ${chat.roomFilter === k ? 'active' : ''}" data-wa-rf="${k}">${l}</button>`
+          ).join('')}
         </div>
         <div class="m-chat-list">
-          ${rooms.map(r => {
+          ${rooms.length ? rooms.map(r => {
             const title = roomDisplayTitle(r);
             const upd = r.updatedAt && r.updatedAt.toMillis ? r.updatedAt.toMillis() : 0;
-            const unread = upd > (readMap[r.id] || 0) && M.normEmail(r.lastSenderEmail) !== M.state.email;
+            const lastMine = M.normEmail(r.lastSenderEmail) === M.state.email;
+            const unread = upd > (readMap[r.id] || 0) && !lastMine;
             const tStr = r.updatedAt && r.updatedAt.toDate ? M.formatIsoClockIl(r.updatedAt.toDate().toISOString()) : '';
             const otherEm = r.type === 'dm' ? (r.members || []).find(e => M.normEmail(e) !== M.state.email) : '';
             const otherProf = otherEm ? M.state.profiles[otherEm] : null;
@@ -458,33 +478,36 @@
               : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : (r.type === 'group' ? '👥' : M.esc(title.charAt(0))));
             return `
               <button type="button" class="m-room-item" data-open-room="${M.esc(r.id)}">
-                <div class="m-rel">
-                  <div class="m-avatar" style="width:48px;height:48px;background:${r.type === 'dm' ? senderColor(otherEm) : 'var(--primary-soft)'};color:#fff">${avContent}</div>
-                  ${otherOnline ? '<span style="position:absolute;bottom:1px;right:1px;width:12px;height:12px;border-radius:50%;background:#25d366;border:2px solid var(--surface)"></span>' : ''}
+                <div class="m-rel" style="flex-shrink:0">
+                  <div class="m-avatar" style="width:52px;height:52px;font-size:19px;background:${r.type === 'dm' ? senderColor(otherEm) : '#1dab61'};color:#fff">${avContent}</div>
+                  ${otherOnline ? '<span style="position:absolute;bottom:1px;right:1px;width:13px;height:13px;border-radius:50%;background:#25d366;border:2px solid var(--surface)"></span>' : ''}
                 </div>
-                <div style="flex:1;min-width:0">
+                <div class="m-room-main">
                   <div class="m-row-between">
-                    <strong class="m-truncate" style="font-size:15px">${M.esc(title)}</strong>
-                    <span class="m-subtle" style="color:${unread ? '#25d366' : ''};font-weight:${unread ? '800' : '400'}">${M.esc(tStr)}</span>
+                    <strong class="m-truncate" style="font-size:16px;font-weight:700">${M.esc(title)}</strong>
+                    <span class="m-subtle" style="font-size:12px;color:${unread ? '#1dab61' : ''};font-weight:${unread ? '700' : '400'}">${M.esc(tStr)}</span>
                   </div>
-                  <div class="m-row-between" style="margin-top:2px">
-                    <span class="m-subtle m-truncate">${r.lastSenderName && r.id !== 'dm' ? M.esc(r.lastSenderName) + ': ' : ''}${M.esc(r.lastMessage || 'אין הודעות עדיין')}</span>
+                  <div class="m-row-between" style="margin-top:3px">
+                    <span class="m-subtle m-truncate" style="font-size:13.5px">${lastMine && r.lastMessage ? '<span class="m-wa-ticks">✓✓</span> ' : ''}${!lastMine && r.lastSenderName && r.type !== 'dm' ? M.esc(r.lastSenderName) + ': ' : ''}${M.esc(r.lastMessage || 'לחץ לפתיחת השיחה')}</span>
                     ${unread ? '<span class="m-room-unread-dot">1</span>' : ''}
                   </div>
                 </div>
               </button>`;
-          }).join('')}
+          }).join('') : `<div class="m-empty"><div class="m-empty-ico">💬</div><strong>אין שיחות תואמות</strong></div>`}
         </div>
-        <button type="button" class="m-wa-fab" id="mChatNewBtn" aria-label="שיחה חדשה" title="שיחה חדשה">💬</button>`;
+        <button type="button" class="m-wa-fab" id="mChatNewBtn" aria-label="שיחה חדשה" title="שיחה חדשה">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><line x1="12" y1="8.5" x2="12" y2="14.5"/><line x1="9" y1="11.5" x2="15" y2="11.5"/></svg>
+        </button>`;
 
       root.querySelector('#mChatCloseBtn').addEventListener('click', () => M.closeChatOverlay());
       root.querySelector('#mChatNewBtn').addEventListener('click', openNewChatSheet);
       root.querySelector('#mChatPrefsBtn').addEventListener('click', openChatSettingsSheet);
+      root.querySelectorAll('[data-wa-rf]').forEach(b => b.addEventListener('click', () => { chat.roomFilter = b.dataset.waRf; renderChatUI(); }));
       const rs = root.querySelector('#mChatRoomSrch');
       if (rs) rs.addEventListener('input', () => { chat.roomSearch = rs.value; renderChatUI(); const el = document.getElementById('mChatRoomSrch'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
       root.querySelectorAll('[data-open-room]').forEach(b => b.addEventListener('click', () => enterChatRoom(b.dataset.openRoom)));
     } else {
-      // WhatsApp-style Active Room Screen
+      // Authentic WhatsApp Active Conversation Screen
       const room = chat.rooms.find(r => r.id === chat.activeRoomId) || { id: chat.activeRoomId };
       const title = roomDisplayTitle(room);
       const wpCls = chat.wallpaper !== 'classic' ? 'wp-' + chat.wallpaper : '';
@@ -494,8 +517,8 @@
       const subTxt = room.id === 'room_general'
         ? `ערוץ חטיבתי • ${onlineCount} מחוברים כעת`
         : (room.type === 'dm'
-          ? (otherProf && otherProf.lastSeen && otherProf.lastSeen.toMillis && (nowMs - otherProf.lastSeen.toMillis()) < 300000 ? '🟢 מחובר/ת עכשיו' : (otherProf && otherProf.statusText ? otherProf.statusText : 'שיחה אישית'))
-          : `${(room.members || []).length} משתתפים`);
+          ? (otherProf && otherProf.lastSeen && otherProf.lastSeen.toMillis && (nowMs - otherProf.lastSeen.toMillis()) < 300000 ? 'מחובר/ת' : (otherProf && otherProf.statusText ? otherProf.statusText : 'לחץ לפרטי איש הקשר'))
+          : `${(room.members || []).length} משתתפים • לחץ לפרטים`);
 
       const emojis = ['🫡', '👍', '❤️', '🔥', '✅', '😂', '🙏', '👏', '🎯', '📍', '⏰', '📞', '📋', '💪', '🎉', '⚠️'];
       const snips = ['🫡 קיבלתי, בטיפול מיידי', '✅ מאשר הגעה לדיון', '📍 בדרך לחמ״ל 187', '⏰ מתעכב בכ-10 דקות', '📞 אשמח לשיחה קצרה כשפנוי'];
@@ -503,24 +526,33 @@
       root.innerHTML = `
         <div class="m-chat-header">
           <div class="m-row" style="min-width:0;flex:1" id="mChatHeadInfoTap">
-            <button type="button" class="m-icon-btn" id="mChatBackBtn" aria-label="חזרה">➔</button>
-            <div class="m-avatar" style="width:38px;height:38px;font-size:15px;background:rgba(255,255,255,0.2);color:#fff">
+            <button type="button" class="m-icon-btn" id="mChatBackBtn" aria-label="חזרה">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+            <div class="m-avatar" style="width:40px;height:40px;font-size:15px;background:${room.type === 'dm' ? senderColor(otherEm) : '#1dab61'};color:#fff">
               ${room.id === 'room_general' ? '<img src="./icon-192.png" alt="" />' : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : M.esc(title.charAt(0)))}
             </div>
             <div style="min-width:0;flex:1">
-              <strong class="m-truncate" style="display:block;font-size:15px">${M.esc(title)}</strong>
-              <span class="m-subtle m-truncate" style="display:block;font-size:11.5px">${M.esc(subTxt)}</span>
+              <strong class="m-truncate" style="display:block;font-size:15.5px;font-weight:700">${M.esc(title)}</strong>
+              <span class="m-subtle m-truncate" style="display:block;font-size:12px">${M.esc(subTxt)}</span>
             </div>
           </div>
           <div class="m-row">
-            <button type="button" class="m-icon-btn" id="mChatToggleSrch" title="חיפוש">🔍</button>
-            <button type="button" class="m-icon-btn" id="mChatInfoBtn" title="פרטי שיחה">⋮</button>
+            <button type="button" class="m-icon-btn" id="mChatToggleSrch" title="חיפוש">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+            <button type="button" class="m-icon-btn" id="mChatInfoBtn" title="פרטי שיחה">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            </button>
           </div>
         </div>
 
         ${chat.showSearch ? `
           <div style="padding:6px 10px;background:var(--surface);border-bottom:1px solid var(--border)">
-            <div class="m-search-bar"><span class="m-search-ico">🔍</span><input id="mChatInSrch" type="search" placeholder="חפש בשיחה..." value="${M.esc(chat.searchQuery)}" /></div>
+            <div class="m-wa-search-pill">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="mChatInSrch" type="search" placeholder="חפש בשיחה..." value="${M.esc(chat.searchQuery)}" />
+            </div>
           </div>` : ''}
 
         ${room.pinnedText ? `
@@ -534,28 +566,34 @@
 
         <div class="m-chat-composer">
           ${chat.replyTo ? `
-            <div class="m-row-between" style="padding:6px 10px;background:var(--surface);border-radius:12px;border-right:4px solid #25d366;font-size:12.5px">
+            <div class="m-row-between" style="padding:7px 11px;background:var(--surface);border-radius:14px;border-right:4px solid #1dab61;font-size:12.5px;box-shadow:0 1px 3px rgba(0,0,0,0.1)">
               <span class="m-truncate">↩️ <strong>${M.esc(chat.replyTo.senderName || '')}:</strong> ${M.esc(String(chat.replyTo.text || '').slice(0, 65))}</span>
               <button type="button" class="m-icon-btn-sm" id="mChatCancelReply">✕</button>
             </div>` : ''}
 
           ${chat.tray === 'emoji' ? `
             <div class="m-chat-tray">
-              ${emojis.map(e => `<button type="button" class="m-btn m-btn-soft m-btn-xs" style="font-size:20px;min-width:40px" data-ins-emj="${e}">${e}</button>`).join('')}
+              ${emojis.map(e => `<button type="button" class="m-btn m-btn-soft m-btn-xs" style="font-size:21px;min-width:40px" data-ins-emj="${e}">${e}</button>`).join('')}
             </div>` : ''}
 
           ${chat.tray === 'snips' ? `
-            <div class="m-pills">
+            <div class="m-chat-tray">
               ${snips.map(sn => `<button type="button" class="m-pill" data-snip="${M.esc(sn)}">${sn}</button>`).join('')}
             </div>` : ''}
 
           <div class="m-chat-composer-row">
             <div class="m-chat-input-box">
-              <button type="button" class="m-icon-btn-sm" id="mChatEmojiToggle" title="אימוג׳ים" style="font-size:19px">😊</button>
+              <button type="button" class="m-icon-btn-sm" id="mChatEmojiToggle" title="אימוג׳ים" style="color:#667781">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+              </button>
               <textarea id="mChatInput" class="m-chat-input" rows="1" placeholder="הודעה"></textarea>
-              <button type="button" class="m-icon-btn-sm" id="mChatSnipsToggle" title="קיצורי לשכה" style="font-size:17px">⚡</button>
+              <button type="button" class="m-icon-btn-sm" id="mChatSnipsToggle" title="קיצורי לשכה" style="color:#667781">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </button>
             </div>
-            <button type="button" id="mChatSendBtn" class="m-wa-send-btn" aria-label="שלח">➤</button>
+            <button type="button" id="mChatSendBtn" class="m-wa-send-btn" aria-label="שלח">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" style="transform:scaleX(-1)"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
           </div>
         </div>
       `;
