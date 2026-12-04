@@ -562,7 +562,7 @@
         const wa = body.querySelector('#mEvWaBtn');
         if (wa) wa.addEventListener('click', () => {
           const msg = `📅 תזכורת לדיון: *${ev.summary}*\n🗓️ ${M.formatHeDate(dIso)} | ⏰ ${timeStr}${ev.location ? '\n📍 ' + ev.location : ''}${zoom ? '\n🎥 ' + zoom : ''}`;
-          window.open(M.waUrl('', msg), '_blank');
+          window.open(M.waUrl('', msg), '_blank', 'noopener,noreferrer');
         });
         const req = body.querySelector('#mEvReqRsvpBtn');
         if (req) req.addEventListener('click', () => M.openViewerRsvpRequestSheet(ev));
@@ -1007,7 +1007,7 @@
         const att = atts.find(a => a.key === b.dataset.waAtt);
         if (!att || !att.contact || !att.contact.phone) return;
         const msg = `שלום ${att.name}, נשמח לאישור הגעה לדיון "${ev.summary}" (${M.formatHeShort(M.getEventDateIso(ev))} בשעה ${M.formatIsoClockIl(ev.start)}). תודה — לשכת 187 🫡`;
-        window.open(M.waUrl(att.contact.phone, msg), '_blank');
+        window.open(M.waUrl(att.contact.phone, msg), '_blank', 'noopener,noreferrer');
       }));
       main.querySelectorAll('[data-viewer-req-att]').forEach(b => b.addEventListener('click', () => {
         const att = atts.find(a => a.key === b.dataset.viewerReqAtt);
@@ -1034,7 +1034,7 @@
           footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mBulkCopy">📋 העתק</button><button type="button" class="m-btn m-btn-emerald" id="mBulkOpen">💬 פתח WA</button>`,
           onMount(body, foot) {
             foot.querySelector('#mBulkCopy').addEventListener('click', () => M.copyText(body.querySelector('#mBulkWaTxt').value));
-            foot.querySelector('#mBulkOpen').addEventListener('click', () => window.open(M.waUrl('', body.querySelector('#mBulkWaTxt').value), '_blank'));
+            foot.querySelector('#mBulkOpen').addEventListener('click', () => window.open(M.waUrl('', body.querySelector('#mBulkWaTxt').value), '_blank', 'noopener,noreferrer'));
           }
         });
       });
@@ -1058,7 +1058,7 @@
           footerHtml: `<button type="button" class="m-btn m-btn-soft" id="mBriefCopy">📋 העתק</button><button type="button" class="m-btn m-btn-emerald" id="mBriefSend">💬 שלח למח״ט</button>`,
           onMount(body, foot) {
             foot.querySelector('#mBriefCopy').addEventListener('click', () => M.copyText(body.querySelector('#mBriefTxt').value));
-            foot.querySelector('#mBriefSend').addEventListener('click', () => window.open(M.waUrl(mahat ? mahat.phone : '', body.querySelector('#mBriefTxt').value), '_blank'));
+            foot.querySelector('#mBriefSend').addEventListener('click', () => window.open(M.waUrl(mahat ? mahat.phone : '', body.querySelector('#mBriefTxt').value), '_blank', 'noopener,noreferrer'));
           }
         });
       });
@@ -1957,7 +1957,7 @@
         onMount(body, foot) {
           wireEventCards(body);
           foot.querySelector('#mBrSheetCopy').addEventListener('click', () => M.copyText(briefTxt, 'תדריך הבוקר הועתק ✓'));
-          foot.querySelector('#mBrSheetWa').addEventListener('click', () => window.open(M.waUrl('', briefTxt), '_blank'));
+          foot.querySelector('#mBrSheetWa').addEventListener('click', () => window.open(M.waUrl('', briefTxt), '_blank', 'noopener,noreferrer'));
         }
       });
     }));
@@ -1965,12 +1965,12 @@
       const tk = s.tasks.find(x => String(x.id) === String(b.dataset.tkWa));
       if (!tk) return;
       if (/תדריך בוקר|לו״ז יומי|לו"ז יומי/.test(tk.title || '')) {
-        window.open(M.waUrl('', M.buildDailyBriefingText(today)), '_blank');
+        window.open(M.waUrl('', M.buildDailyBriefingText(today)), '_blank', 'noopener,noreferrer');
         return;
       }
       const c = s.contacts.find(x => x.role === tk.assignee || M.contactFullName(x) === tk.assignee);
       const msg = `📌 תזכורת למשימה: *${tk.title}*${tk.dueDate ? '\n📅 יעד: ' + tk.dueDate : ''}${tk.notes ? '\n📝 ' + tk.notes : ''}\n— לשכת 187 🫡`;
-      window.open(M.waUrl(c ? c.phone : '', msg), '_blank');
+      window.open(M.waUrl(c ? c.phone : '', msg), '_blank', 'noopener,noreferrer');
     }));
 
     const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };

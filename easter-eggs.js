@@ -87,8 +87,11 @@
 
       /* Night Owl Pill */
       '.r187-owl-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:rgba(245,158,11,0.2);border:1px solid rgba(251,191,36,0.55);color:#fef3c7;font-size:11.5px;font-weight:800;cursor:pointer;transition:transform .15s}',
+      'html:not(.dark) #r187DesktopOwlBtn{background:rgba(245,158,11,0.16);border-color:rgba(217,119,6,0.45);color:#92400e}',
+      'html.dark #r187DesktopOwlBtn{color:#fef3c7}',
       '.r187-owl-pill:active{transform:scale(0.95)}',
       'html.warm-night-mode .r187-owl-pill{background:rgba(251,191,36,0.38);border-color:#fbbf24}',
+      '@media (prefers-reduced-motion:reduce){.r187-radar-disc::after,.r187-fx-part,.r187-fx-banner{animation:none !important}}',
 
       /* Leaderboard Modal */
       '#r187LbModal{position:fixed;inset:0;z-index:99970;background:rgba(2,6,23,0.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}',
@@ -112,11 +115,13 @@
     if (!document.getElementById('r187WarmOverlay')) {
       var w = document.createElement('div');
       w.id = 'r187WarmOverlay';
+      w.setAttribute('aria-hidden', 'true');
       document.body.appendChild(w);
     }
     if (!document.getElementById('r187RadarHud')) {
       var r = document.createElement('div');
       r.id = 'r187RadarHud';
+      r.setAttribute('aria-hidden', 'true');
       r.innerHTML = '<div class="r187-radar-disc"></div>';
       document.body.appendChild(r);
     }
@@ -124,6 +129,7 @@
       var p = document.createElement('button');
       p.id = 'r187RadarPill';
       p.type = 'button';
+      p.setAttribute('aria-label', 'כבה מצב רדאר 187');
       p.innerHTML = '<span>🟢 רדאר 187 פעיל</span><span style="opacity:.8">• כבה ✕</span>';
       p.addEventListener('click', function () { FX.toggleRadarMode(false); });
       document.body.appendChild(p);
@@ -131,6 +137,7 @@
     if (!document.getElementById('r187FxLayer')) {
       var l = document.createElement('div');
       l.id = 'r187FxLayer';
+      l.setAttribute('aria-hidden', 'true');
       document.body.appendChild(l);
     }
   }
@@ -183,6 +190,9 @@
       layer.appendChild(bn);
       setTimeout(function () { if (bn.parentNode) bn.remove(); }, 2300);
     }
+
+    var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
 
     var n = count || 14;
     for (var i = 0; i < n; i++) {
@@ -245,16 +255,25 @@
         modal.id = 'r187LbModal';
         modal.setAttribute('role', 'dialog');
         modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', 'טבלת אלופי חטיבה 187');
         modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.add('hidden'); });
         document.body.appendChild(modal);
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+            modal.classList.add('hidden');
+          }
+        });
       }
 
+      var lbRenderSeq = 0;
+
       function renderLb() {
+        var mySeq = ++lbRenderSeq;
         modal.innerHTML =
           '<div class="r187-lb-card">' +
             '<div class="r187-lb-head">' +
               '<div><div style="font-size:16px;font-weight:900">🏆 אלופי חטיבה 187</div><div style="font-size:11.5px;color:#cbd5e1">טבלת השיאים החיה של החטיבה</div></div>' +
-              '<button type="button" id="r187LbClose" style="width:32px;height:32px;border-radius:999px;background:rgba(255,255,255,0.14);color:#fff;border:0;font-weight:900;cursor:pointer">✕</button>' +
+              '<button type="button" id="r187LbClose" aria-label="סגור טבלת שיאים" style="width:32px;height:32px;border-radius:999px;background:rgba(255,255,255,0.14);color:#fff;border:0;font-weight:900;cursor:pointer">✕</button>' +
             '</div>' +
             '<div class="r187-lb-tabs">' +
               '<button type="button" class="r187-lb-tab ' + (curMode === 'archery' ? 'active' : '') + '" data-lbm="archery">🎯 קשת יהונתן 2.0</button>' +
@@ -284,6 +303,7 @@
           return;
         }
         db.collection('game_scores').where('mode', '==', curMode).get().then(function (snap) {
+          if (mySeq !== lbRenderSeq) return;
           var rows = [];
           snap.forEach(function (doc) {
             var d = doc.data() || {};
@@ -291,13 +311,14 @@
           });
           rows.sort(function (a, b) { return (b.score || 0) - (a.score || 0); });
           var top = rows.slice(0, 10);
-          if (!listEl) return;
+          var curListEl = document.getElementById('r187LbList');
+          if (!curListEl) return;
           if (!top.length) {
-            listEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:#94a3b8;font-size:13px">🎯 עדיין אין שיאים במצב זה — היה הראשון לכבוש את הפסגה!</div>';
+            curListEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:#94a3b8;font-size:13px">🎯 עדיין אין שיאים במצב זה — היה הראשון לכבוש את הפסגה!</div>';
             return;
           }
           var medals = ['🥇', '🥈', '🥉'];
-          listEl.innerHTML = top.map(function (r, idx) {
+          curListEl.innerHTML = top.map(function (r, idx) {
             var isMe = myEm && r.email === myEm;
             return '<div class="r187-lb-row ' + (isMe ? 'me' : '') + '">' +
               '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
@@ -308,7 +329,9 @@
             '</div>';
           }).join('');
         }).catch(function () {
-          if (listEl) listEl.innerHTML = '<div style="text-align:center;padding:24px;color:#f87171;font-size:13px">לא ניתן לטעון כרגע את הטבלה</div>';
+          if (mySeq !== lbRenderSeq) return;
+          var curListEl = document.getElementById('r187LbList');
+          if (curListEl) curListEl.innerHTML = '<div style="text-align:center;padding:24px;color:#f87171;font-size:13px">לא ניתן לטעון כרגע את הטבלה</div>';
         });
       }
 
@@ -414,8 +437,8 @@
       }
     }, true);
 
-    // Inject "🏆 שיאי 187" button inside Yonatan Game overlay (Mobile + Desktop)
-    var lbInjectTimer = setInterval(function () {
+    // Inject "🏆 שיאי 187" button inside Yonatan Game overlay (Mobile + Desktop, including lazy-loaded modal after 30s)
+    function _ensureGameLbBtn() {
       var startBtn = document.getElementById('ygStartBtn');
       if (startBtn && startBtn.parentElement && !document.getElementById('r187GameLbBtn')) {
         var btn = document.createElement('button');
@@ -426,12 +449,37 @@
         btn.textContent = '🏆 טבלת אלופי חטיבה 187';
         btn.onclick = function () { FX.openLeaderboardModal(); };
         startBtn.parentElement.appendChild(btn);
+        return true;
       }
-    }, 1500);
-    setTimeout(function () { clearInterval(lbInjectTimer); }, 30000);
+      return !!document.getElementById('r187GameLbBtn');
+    }
+
+    function _hookGameModalOpen() {
+      if (typeof window.openYonatanGameModal === 'function' && !window.openYonatanGameModal.__r187LbWrapped) {
+        var origOpen = window.openYonatanGameModal;
+        var wrapped = function () {
+          var res = origOpen.apply(this, arguments);
+          _ensureGameLbBtn();
+          setTimeout(_ensureGameLbBtn, 250);
+          setTimeout(_ensureGameLbBtn, 900);
+          return res;
+        };
+        wrapped.__r187LbWrapped = true;
+        window.openYonatanGameModal = wrapped;
+      }
+    }
+
+    _ensureGameLbBtn();
+    _hookGameModalOpen();
+    var lbInjectTimer = setInterval(function () {
+      _hookGameModalOpen();
+      if (_ensureGameLbBtn()) clearInterval(lbInjectTimer);
+    }, 1000);
+    setTimeout(function () { clearInterval(lbInjectTimer); }, 15000);
 
     // Desktop Night Owl pill + Desktop Chat Magic hook
     setTimeout(function () {
+      _hookGameModalOpen();
       // Hook desktop sendBrigadeChatMessage if present
       if (typeof window.sendBrigadeChatMessage === 'function' && !window.__r187ChatHooked) {
         window.__r187ChatHooked = true;
@@ -453,7 +501,6 @@
           ob.id = 'r187DesktopOwlBtn';
           ob.type = 'button';
           ob.className = 'r187-owl-pill';
-          ob.style.color = '#b45309';
           ob.textContent = '🦉 ינשוף לילה • תאורה חמה';
           ob.title = 'לחץ להפעלת/כיבוי תאורה חמה לעיניים בלילה';
           ob.onclick = function () { FX.toggleWarmNight(); };

@@ -322,6 +322,16 @@
     return b;
   }
 
+  function _isMobileShell() {
+    return document.documentElement.classList.contains('m-app') || !!(document.querySelector('.m-game-modal'));
+  }
+
+  try {
+    if (typeof window._relashonSoundMuted === 'undefined' && localStorage.getItem('relashon_sound_muted') === 'true') {
+      window._relashonSoundMuted = true;
+    }
+  } catch (e) {}
+
   function _popEl(el) {
     if (!el) return;
     el.classList.remove('yg-hud-pop');
@@ -341,13 +351,27 @@
   function _updatePauseButton() {
     var d = _getDom();
     if (!d.btnPause) return;
+    var mob = _isMobileShell();
     if (!_running || _pickingUpgrade) {
-      d.btnPause.classList.add('opacity-40', 'pointer-events-none');
+      if (mob) {
+        d.btnPause.classList.add('is-disabled');
+        d.btnPause.disabled = true;
+      } else {
+        d.btnPause.classList.add('opacity-40', 'pointer-events-none');
+      }
       d.btnPause.textContent = '⏸';
+      d.btnPause.title = 'השהה משחק';
+      d.btnPause.setAttribute('aria-label', d.btnPause.title);
     } else {
-      d.btnPause.classList.remove('opacity-40', 'pointer-events-none');
+      if (mob) {
+        d.btnPause.classList.remove('is-disabled');
+        d.btnPause.disabled = false;
+      } else {
+        d.btnPause.classList.remove('opacity-40', 'pointer-events-none');
+      }
       d.btnPause.textContent = _paused ? '▶' : '⏸';
       d.btnPause.title = _paused ? 'המשך משחק' : 'השהה משחק';
+      d.btnPause.setAttribute('aria-label', d.btnPause.title);
     }
   }
 
@@ -360,31 +384,42 @@
       { id: 'archery', icon: '🎯', name: 'קשת יהונתן 2.0', sub: 'שלבים • זמן מיקוד • בוסים • שדרוגים', hs: hsA },
       { id: 'defense', icon: '🛡️', name: 'הגן על המגן 2.0', sub: 'גלים • רחפני הגנה • בוסים • פעימת מגן', hs: hsD }
     ];
+    var mob = _isMobileShell();
     var html = '';
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i];
       var active = _mode === c.id;
-      html += '<button type="button" onclick="switchYonatanGameMode(\'' + c.id + '\')" class="text-right rounded-2xl px-3 py-2.5 transition-all duration-200 cursor-pointer border ' +
-        (active
-          ? 'bg-gradient-to-l from-indigo-600/40 to-violet-600/30 border-indigo-400 shadow-lg shadow-indigo-600/25'
-          : 'bg-white/8 hover:bg-white/14 border-white/12') + '">' +
-        '<div class="flex items-center justify-between gap-2">' +
-          '<div class="flex items-center gap-2 min-w-0">' +
-            '<span class="text-lg leading-none shrink-0">' + c.icon + '</span>' +
-            '<div class="min-w-0">' +
-              '<div class="text-xs font-black text-white truncate">' + c.name + '</div>' +
-              '<div class="text-[10px] font-semibold text-slate-300 truncate">' + c.sub + '</div>' +
+      if (mob) {
+        html += '<button type="button" onclick="switchYonatanGameMode(\'' + c.id + '\')" class="m-game-mode-card' + (active ? ' active' : '') + '">' +
+          '<span>' + c.icon + '</span>' +
+          '<strong>' + c.name + '</strong>' +
+          '<small>' + c.sub + '</small>' +
+          (c.hs > 0 ? '<span class="m-game-hs-pill">🏆 ' + c.hs + '</span>' : '') +
+        '</button>';
+      } else {
+        html += '<button type="button" onclick="switchYonatanGameMode(\'' + c.id + '\')" class="text-right rounded-2xl px-3 py-2.5 transition-all duration-200 cursor-pointer border ' +
+          (active
+            ? 'bg-gradient-to-l from-indigo-600/40 to-violet-600/30 border-indigo-400 shadow-lg shadow-indigo-600/25'
+            : 'bg-white/8 hover:bg-white/14 border-white/12') + '">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-2 min-w-0">' +
+              '<span class="text-lg leading-none shrink-0">' + c.icon + '</span>' +
+              '<div class="min-w-0">' +
+                '<div class="text-xs font-black text-white truncate">' + c.name + '</div>' +
+                '<div class="text-[10px] font-semibold text-slate-300 truncate">' + c.sub + '</div>' +
+              '</div>' +
             '</div>' +
+            (c.hs > 0 ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/35 text-amber-300 text-[10px] font-black">🏆 ' + c.hs + '</span>' : '') +
           '</div>' +
-          (c.hs > 0 ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/35 text-amber-300 text-[10px] font-black">🏆 ' + c.hs + '</span>' : '') +
-        '</div>' +
-      '</button>';
+        '</button>';
+      }
     }
     d.modeCards.innerHTML = html;
   }
 
   function _updateHud(force) {
     var d = _getDom();
+    var mob = _isMobileShell();
     var scoreStr = String(_score);
     var bestStr = String(Math.max(_score, _cachedBest));
     var thirdLbl = _mode === 'archery' ? ('זמן • שלב ' + _stage) : ('מגן • גל ' + _wave);
@@ -411,8 +446,12 @@
     if (force || _lastHud.thirdVal !== thirdVal || _lastHud.urgent !== urgent) {
       if (d.thirdVal) {
         d.thirdVal.textContent = thirdVal;
-        d.thirdVal.className = 'font-display font-black text-sm sm:text-base transition-colors ' +
-          (urgent ? 'text-rose-500 dark:text-rose-400 animate-pulse' : 'text-emerald-600 dark:text-emerald-400');
+        if (mob) {
+          d.thirdVal.classList.toggle('is-urgent', urgent);
+        } else {
+          d.thirdVal.className = 'font-display font-black text-sm sm:text-base transition-colors ' +
+            (urgent ? 'text-rose-500 dark:text-rose-400 animate-pulse' : 'text-emerald-600 dark:text-emerald-400');
+        }
       }
       _lastHud.thirdVal = thirdVal;
       _lastHud.urgent = urgent;
@@ -423,13 +462,19 @@
         if (!force && (_combo > 1 || ultReady)) _popEl(d.combo);
       }
       if (d.comboCard) {
-        d.comboCard.className = 'rounded-xl py-1.5 px-2 transition-all duration-200 border ' + (
-          comboTier === 2
-            ? 'bg-gradient-to-br from-amber-500/25 to-orange-500/20 border-amber-400/80 shadow-sm shadow-amber-500/25'
-            : (comboTier === 1
-              ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300/60 dark:border-amber-700/50'
-              : 'bg-[#f6f7fb] dark:bg-slate-800/70 border-transparent')
-        );
+        if (mob) {
+          d.comboCard.classList.add('m-game-stat');
+          d.comboCard.classList.toggle('tier-1', comboTier === 1);
+          d.comboCard.classList.toggle('tier-2', comboTier === 2);
+        } else {
+          d.comboCard.className = 'rounded-xl py-1.5 px-2 transition-all duration-200 border ' + (
+            comboTier === 2
+              ? 'bg-gradient-to-br from-amber-500/25 to-orange-500/20 border-amber-400/80 shadow-sm shadow-amber-500/25'
+              : (comboTier === 1
+                ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300/60 dark:border-amber-700/50'
+                : 'bg-[#f6f7fb] dark:bg-slate-800/70 border-transparent')
+          );
+        }
       }
       _lastHud.combo = comboStr;
       _lastHud.comboTier = comboTier;
@@ -438,14 +483,25 @@
 
   function _updateModeUI() {
     var d = _getDom();
+    var mob = _isMobileShell();
     _cachedBest = _readBest();
     if (d.btnArch) {
-      d.btnArch.className = 'px-3 py-1 rounded-full transition-all duration-200 cursor-pointer ' +
-        (_mode === 'archery' ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/40' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white');
+      if (mob) {
+        d.btnArch.classList.add('m-game-pill');
+        d.btnArch.classList.toggle('active', _mode === 'archery');
+      } else {
+        d.btnArch.className = 'px-3 py-1 rounded-full transition-all duration-200 cursor-pointer ' +
+          (_mode === 'archery' ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/40' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white');
+      }
     }
     if (d.btnDef) {
-      d.btnDef.className = 'px-3 py-1 rounded-full transition-all duration-200 cursor-pointer ' +
-        (_mode === 'defense' ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/40' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white');
+      if (mob) {
+        d.btnDef.classList.add('m-game-pill');
+        d.btnDef.classList.toggle('active', _mode === 'defense');
+      } else {
+        d.btnDef.className = 'px-3 py-1 rounded-full transition-all duration-200 cursor-pointer ' +
+          (_mode === 'defense' ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/40' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white');
+      }
     }
     if (_mode === 'archery') {
       if (d.title) d.title.textContent = 'קשת יהונתן 2.0 — קליעה טקטית';
@@ -491,20 +547,34 @@
     if (d.upgTitle) d.upgTitle.textContent = reasonTitle || '⚡ בחר שדרוג טקטי!';
     if (d.upgSub) d.upgSub.textContent = reasonSub || 'שדרג את היכולות שלך לקראת השלב הבא';
     if (d.upgCards) {
+      var mobUpg = _isMobileShell();
       var html = '';
       for (var c = 0; c < _pendingChoices.length; c++) {
         var u = _pendingChoices[c];
         var nextLvl = (_upg[u.id] || 0) + 1;
-        html += '<button type="button" onclick="pickYonatanUpgrade(\'' + u.id + '\')" class="group text-right rounded-2xl p-3 bg-slate-900/90 hover:bg-indigo-950/90 border border-indigo-400/35 hover:border-amber-400 shadow-lg hover:shadow-amber-500/20 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2 hover:-translate-y-0.5">' +
-          '<div class="flex items-center justify-between gap-2">' +
-            '<span class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-lg group-hover:scale-110 transition">' + u.icon + '</span>' +
-            '<span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-black">רמה ' + nextLvl + '</span>' +
-          '</div>' +
-          '<div>' +
-            '<div class="font-display font-black text-sm text-white group-hover:text-amber-200 transition">' + u.name + '</div>' +
-            '<div class="text-[11px] text-slate-300 leading-snug mt-0.5">' + u.desc + '</div>' +
-          '</div>' +
-        '</button>';
+        if (mobUpg) {
+          html += '<button type="button" onclick="pickYonatanUpgrade(\'' + u.id + '\')" class="m-game-upg-card">' +
+            '<div class="m-game-upg-head">' +
+              '<span class="m-game-upg-icon">' + u.icon + '</span>' +
+              '<span class="m-game-upg-lvl">רמה ' + nextLvl + '</span>' +
+            '</div>' +
+            '<div class="m-game-upg-body">' +
+              '<strong>' + u.name + '</strong>' +
+              '<small>' + u.desc + '</small>' +
+            '</div>' +
+          '</button>';
+        } else {
+          html += '<button type="button" onclick="pickYonatanUpgrade(\'' + u.id + '\')" class="group text-right rounded-2xl p-3 bg-slate-900/90 hover:bg-indigo-950/90 border border-indigo-400/35 hover:border-amber-400 shadow-lg hover:shadow-amber-500/20 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2 hover:-translate-y-0.5">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-lg group-hover:scale-110 transition">' + u.icon + '</span>' +
+              '<span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-black">רמה ' + nextLvl + '</span>' +
+            '</div>' +
+            '<div>' +
+              '<div class="font-display font-black text-sm text-white group-hover:text-amber-200 transition">' + u.name + '</div>' +
+              '<div class="text-[11px] text-slate-300 leading-snug mt-0.5">' + u.desc + '</div>' +
+            '</div>' +
+          '</button>';
+        }
       }
       d.upgCards.innerHTML = html;
     }
@@ -899,13 +969,23 @@
       var acc = _shotsFired > 0 ? Math.min(100, Math.round((_shotsHit / _shotsFired) * 100)) : 0;
       var progLbl = _mode === 'archery' ? 'שלב / בולים' : 'גל / בוסים';
       var progVal = _mode === 'archery' ? ('שלב ' + _stage + ' • ' + _bullseyes) : ('גל ' + _wave + ' • ' + _bossesDefeated);
-      d.oStats.innerHTML =
-        '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center w-full">' +
-          '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">ניקוד</div><div class="text-base font-black text-amber-300">' + _score + '</div></div>' +
-          '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">שיא אישי</div><div class="text-base font-black text-indigo-300">' + best + '</div></div>' +
-          '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">רצף / דיוק</div><div class="text-base font-black text-emerald-300">x' + _maxCombo + ' • ' + acc + '%</div></div>' +
-          '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">' + progLbl + '</div><div class="text-base font-black text-sky-300">' + progVal + '</div></div>' +
-        '</div>';
+      if (_isMobileShell()) {
+        d.oStats.innerHTML =
+          '<div class="m-game-stats-grid">' +
+            '<div class="m-game-stat-box"><span>ניקוד</span><strong style="color:#fcd34d">' + _score + '</strong></div>' +
+            '<div class="m-game-stat-box"><span>שיא אישי</span><strong style="color:#a5b4fc">' + best + '</strong></div>' +
+            '<div class="m-game-stat-box"><span>רצף / דיוק</span><strong style="color:#6ee7b7">x' + _maxCombo + ' • ' + acc + '%</strong></div>' +
+            '<div class="m-game-stat-box"><span>' + progLbl + '</span><strong style="color:#7dd3fc">' + progVal + '</strong></div>' +
+          '</div>';
+      } else {
+        d.oStats.innerHTML =
+          '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center w-full">' +
+            '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">ניקוד</div><div class="text-base font-black text-amber-300">' + _score + '</div></div>' +
+            '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">שיא אישי</div><div class="text-base font-black text-indigo-300">' + best + '</div></div>' +
+            '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">רצף / דיוק</div><div class="text-base font-black text-emerald-300">x' + _maxCombo + ' • ' + acc + '%</div></div>' +
+            '<div class="rounded-xl bg-white/10 px-2 py-2"><div class="text-[10px] text-slate-300 font-bold">' + progLbl + '</div><div class="text-base font-black text-sky-300">' + progVal + '</div></div>' +
+          '</div>';
+      }
       d.oStats.classList.remove('hidden');
     }
     if (d.startBtn) d.startBtn.textContent = 'שחק שוב 🔄';
@@ -1083,7 +1163,10 @@
             nearest.flash = 1;
             _burst(nearest.x, nearest.y, '#38bdf8', 7, 0.7);
             if (nearest === _boss) {
-              if (_boss.hp <= 0) _killDefenseBoss();
+              if (_boss.hp <= 0) {
+                _killDefenseBoss();
+                if (_pickingUpgrade || !_running) return;
+              }
             } else if (nearest.hp <= 0) {
               var idxN = _targets.indexOf(nearest);
               if (idxN !== -1) _targets.splice(idxN, 1);
@@ -2322,6 +2405,9 @@
     var d = _getDom();
     if (!d.modal) return;
     d.modal.classList.remove('hidden');
+    if (window.M && typeof window.M.registerOverlay === 'function') {
+      window.M.registerOverlay('game');
+    }
     _modalOpen = true;
     _running = false; _paused = false; _pickingUpgrade = false;
     _boss = null; _wingmen = []; _lasers = []; _enemyBolts = [];
@@ -2334,6 +2420,8 @@
     if (d.upgOverlay) d.upgOverlay.classList.add('hidden');
     if (d.oStats) d.oStats.classList.add('hidden');
     if (d.overlay) d.overlay.classList.remove('hidden');
+    _updateSoundButton();
+    _updatePauseButton();
     _updateModeUI();
     _ensureLoop();
   };
@@ -2383,5 +2471,8 @@
     var d = _getDom();
     if (d.upgOverlay) d.upgOverlay.classList.add('hidden');
     if (d.modal) d.modal.classList.add('hidden');
+    if (window.M && typeof window.M.unregisterOverlay === 'function') {
+      window.M.unregisterOverlay('game');
+    }
   };
 })();

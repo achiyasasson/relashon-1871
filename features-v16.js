@@ -484,6 +484,9 @@
         } else if (typeof changeAttendeeStatus === 'function') {
           changeAttendeeStatus(req.eventId, emails, targetStatus, noteText);
         }
+      } else {
+        _toast('לא נמצא מייל תואם לעדכון — יש לעדכן ידנית באישורי ההגעה', 'warning');
+        return;
       }
     }
 
@@ -1155,14 +1158,76 @@
     }
     var opsEl = document.getElementById('v16OpsModeBtn');
     if (opsEl) opsEl.classList.toggle('hidden', window.currentUserRole !== 'admin');
+    _ensureCompactTabletNav();
   }
 
-  // Hook renderRsvpDashboard & renderActiveCalendarView cleanly so panels/badges stay fresh
+  function _syncCompactTabletNavActive(tab) {
+    var bar = document.getElementById('v16CompactNavBar');
+    if (!bar) return;
+    var activeTab = tab || window.currentActiveTab || 'overview';
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-v16-tab]'), function (btn) {
+      var isAct = btn.getAttribute('data-v16-tab') === activeTab;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-current', isAct ? 'page' : 'false');
+    });
+  }
+
+  function _ensureCompactTabletNav() {
+    var mainEl = document.querySelector('main');
+    if (!mainEl) return;
+    if (!document.getElementById('v16CompactNavBar')) {
+      var nav = document.createElement('nav');
+      nav.id = 'v16CompactNavBar';
+      nav.setAttribute('aria-label', 'ניווט מהיר לטאבלט');
+      nav.className = 'lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1';
+      var items = [
+        { id: 'overview', label: '🏠 ראשי' },
+        { id: 'calendar', label: '📅 יומן' },
+        { id: 'rsvp', label: '✅ אישורי הגעה' },
+        { id: 'phonebook', label: '📖 אלפון' },
+        { id: 'tasks', label: '☑️ משימות', adminOnly: true },
+        { id: 'templates', label: '💬 תבניות', adminOnly: true }
+      ];
+      nav.innerHTML = items.map(function (it) {
+        return '<button type="button" data-v16-tab="' + it.id + '"' +
+          (it.adminOnly ? ' data-v16-admin-only="1"' : '') +
+          ' onclick="switchTab(\'' + it.id + '\')" class="v16-compact-tab shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">' +
+          it.label + '</button>';
+      }).join('');
+      mainEl.insertBefore(nav, mainEl.firstChild);
+    }
+    var isAdmin = window.currentUserRole === 'admin';
+    var bar = document.getElementById('v16CompactNavBar');
+    if (bar) {
+      Array.prototype.forEach.call(bar.querySelectorAll('[data-v16-admin-only="1"]'), function (b) {
+        b.classList.toggle('hidden', !isAdmin);
+      });
+    }
+    _syncCompactTabletNavActive();
+  }
+
+  // Hook renderRsvpDashboard, renderRsvpMeetingsView & renderActiveCalendarView cleanly
   var _origRenderRsvp = window.renderRsvpDashboard;
   if (typeof _origRenderRsvp === 'function') {
     window.renderRsvpDashboard = function () {
       var res = _origRenderRsvp.apply(this, arguments);
       setTimeout(_injectViewerRsvpTrigger, 20);
+      return res;
+    };
+  }
+  var _origRenderRsvpMeetings = window.renderRsvpMeetingsView;
+  if (typeof _origRenderRsvpMeetings === 'function') {
+    window.renderRsvpMeetingsView = function () {
+      var res = _origRenderRsvpMeetings.apply(this, arguments);
+      setTimeout(_injectViewerRsvpTrigger, 20);
+      return res;
+    };
+  }
+  var _origSwitchTabV16 = window.switchTab;
+  if (typeof _origSwitchTabV16 === 'function') {
+    window.switchTab = function (tab) {
+      var res = _origSwitchTabV16.apply(this, arguments);
+      _syncCompactTabletNavActive(tab);
       return res;
     };
   }
@@ -1315,7 +1380,8 @@
     var accN = 0, decN = 0, pendN = 0;
     rawAtts.forEach(function (a) {
       var em = String(a.email || '').toLowerCase().trim();
-      var st = (ovEv[em] && ovEv[em].status) || a.responseStatus || a.status || 'needsAction';
+      var ovHit = (em && ovAll[ev.id + '_' + em]) || ovEv[em];
+      var st = (ovHit && ovHit.status) || a.responseStatus || a.status || 'needsAction';
       if (st === 'accepted') accN++;
       else if (st === 'declined' || st === 'tentative') decN++;
       else pendN++;
@@ -1342,6 +1408,11 @@
 
     var db = _db(), me = _user();
     var myEmail = me && me.email ? me.email.toLowerCase().trim() : '';
+    if (!db) {
+      modal.classList.add('hidden');
+      _toast('שירות הנתונים אינו זמין כרגע', 'error');
+      return;
+    }
 
     Promise.all([
       db.collection('push_tokens').get().catch(function () { return null; }),
@@ -1395,7 +1466,8 @@
       (ev.attendees || []).forEach(function (a) {
         var em = String(a.email || '').toLowerCase().trim();
         if (!em) return;
-        var st = (evOv[em] && evOv[em].status) || a.responseStatus || a.status || 'needsAction';
+        var ovHit = overrides[ev.id + '_' + em] || evOv[em];
+        var st = (ovHit && ovHit.status) || a.responseStatus || a.status || 'needsAction';
         attByEmail[em] = { status: st };
         var c = typeof findContactForAttendee === 'function' ? findContactForAttendee(em, a.displayName || '') : null;
         if (c) {
@@ -1576,18 +1648,36 @@
     });
   };
 
+  var _lastDeepLinkKey = '';
   function _applyDeepLinkParams(rawUrl) {
     try {
       var u = new URL(rawUrl || location.href, location.href);
       var tab = u.searchParams.get('tab');
       var evId = u.searchParams.get('ev');
+      if (!tab && !evId) return;
+      var key = (tab || '') + '|' + (evId || '');
+      if (!rawUrl && key === _lastDeepLinkKey) return;
+      _lastDeepLinkKey = key;
       if (evId && typeof selectedRsvpEventId !== 'undefined') selectedRsvpEventId = evId;
       if (tab === 'rsvp' && typeof switchTab === 'function') {
         switchTab('rsvp');
-        if (evId && typeof selectRsvpEvent === 'function') setTimeout(function () { selectRsvpEvent(evId); }, 180);
+        if (evId) {
+          setTimeout(function () {
+            if (typeof selectRsvpMeeting === 'function') selectRsvpMeeting(evId);
+            else if (typeof navigateToRsvpEvent === 'function') navigateToRsvpEvent(evId);
+          }, 180);
+        }
       }
     } catch (e) {}
   }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    ['v16RsvpPushModal', 'v16RsvpReqModal', 'v16RequestAdminModal', 'globalQuickSearchModal'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
+    });
+  });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', function (ev) {

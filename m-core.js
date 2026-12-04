@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.7.1';
+  const APP_VERSION = '18.7.2';
   const SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
@@ -417,8 +417,11 @@
 
       let reg = M.swReg || await navigator.serviceWorker.getRegistration();
       if (!reg) reg = await navigator.serviceWorker.register('./sw.js?v=' + APP_VERSION);
-      const readyReg = await navigator.serviceWorker.ready;
-      M.swReg = readyReg || reg;
+      const readyReg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise(r => setTimeout(() => r(reg), 2500))
+      ]) || reg;
+      M.swReg = readyReg;
 
       const messaging = firebase.messaging();
       const fcmToken = await messaging.getToken({
@@ -663,15 +666,21 @@
         if (c.workEmail) seniorEmails.add(M.normEmail(c.workEmail));
       }
     });
+    const overrides = s.rsvpOverrides || {};
     const pubContacts = s.contacts.map(M.redactContactForViewer);
     const pubEvents = s.events.map(ev => {
       const atts = Array.isArray(ev.attendees)
         ? ev.attendees.map(a => {
             const em = M.normEmail(a.email);
             if (em && seniorEmails.has(em)) {
+              const ov = overrides[`${ev.id}_${em}`];
+              const ovStatus = ov && ov.status ? M.normalizeRsvpStatus(ov.status) : null;
               return Object.assign({}, a, {
                 email: '',
-                displayName: a.displayName || a.name || 'פיקוד בכיר'
+                displayName: a.displayName || a.name || 'פיקוד בכיר',
+                responseStatus: ovStatus || a.responseStatus || a.status,
+                status: ovStatus || a.status || a.responseStatus,
+                comment: (ov && ov.comment) || a.comment || ''
               });
             }
             return a;
@@ -925,6 +934,9 @@
         await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
       } else if (uniqueEmails.length) {
         await M.setRsvpStatus(req.eventId, uniqueEmails, finalStatus, finalComment);
+      } else {
+        M.toast('לא נמצא מייל תואם לעדכון — יש לעדכן ידנית באישורי ההגעה');
+        return;
       }
     }
 
@@ -1032,7 +1044,7 @@
 
   M.extractZoomUrl = function (ev) {
     const txt = `${ev.location || ''} ${ev.description || ''}`;
-    const m = txt.match(/https?:\/\/[^\s"'<>]*zoom\.us\/[^\s"'<>]+/i);
+    const m = txt.match(/https?:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/[^\s"'<>]+/i);
     return m ? m[0] : '';
   };
 
@@ -1051,7 +1063,7 @@
         s: new Date(ev.start).getTime(),
         e: new Date(ev.end).getTime(),
         emails: new Set((ev.attendees || []).map(a => M.normEmail(a.email)).filter(em => em && !em.includes('187brigade'))),
-        roles: (String(ev.summary || '').match(/מח״ט|מח"ט|סמח״ט|סמח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד/g) || []).map(r => r.replace('"', '״'))
+        roles: (String(ev.summary || '').match(/סמח״ט|סמח"ט|מח״ט|מח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד/g) || []).map(r => r.replace('"', '״'))
       }))
       .filter(x => !isNaN(x.s) && !isNaN(x.e) && x.e > x.s)
       .sort((a, b) => a.s - b.s);
@@ -1198,12 +1210,12 @@
     try {
       const now = new Date();
       const parts = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+        timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
       }).formatToParts(now);
-      const h = Number(parts.find(p => p.type === 'hour').value);
+      const h = Number(parts.find(p => p.type === 'hour').value) % 24;
       const mi = Number(parts.find(p => p.type === 'minute').value);
       const se = Number(parts.find(p => p.type === 'second').value);
-      const secToMidnight = (24 * 3600) - (h * 3600 + mi * 60 + se) + 10;
+      const secToMidnight = Math.max(10, (24 * 3600) - (h * 3600 + mi * 60 + se) + 10);
       M._midnightTimer = setTimeout(async () => {
         await M.purgeExpiredDailyTasks(false);
         M.renderCurrentView();
@@ -1728,6 +1740,8 @@
       const d = snap.data() || {};
       M.state.myAdminRequestStatus = d.adminRequestStatus || '';
       if (d.status !== 'approved') {
+        M.state.role = null;
+        M.state.isDelegatedAdmin = false;
         M.clearListeners();
         showPendingScreen(email, d.status || 'pending');
         return;
@@ -1842,13 +1856,26 @@
       ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url', 'relashon_fcm_registered'].forEach(k => localStorage.removeItem(k));
     } catch (e) {}
     M.state.role = null;
+    M.state.email = '';
+    M.state.displayName = '';
+    M.state.myProfile = null;
     M.state.isSuperAdmin = false;
     M.state.isDelegatedAdmin = false;
     M.state.myAdminRequestStatus = '';
     M.state.fcmToken = '';
+    M.state.cloudUrl = '';
+    M.state.viewerSyncUrl = '';
     M.state.contacts = [];
     M.state.events = [];
     M.state.tasks = [];
+    M.state.rsvpOverrides = {};
+    M.state.rsvpChangeRequests = [];
+    M.state.accessRequests = [];
+    M.state.siteIdeas = [];
+    M.state.profiles = {};
+    M.state.chatUnreadCount = 0;
+    M.applyOpsModeUI(false);
+    document.body.classList.remove('is-admin', 'is-viewer');
     M.bumpDataVersion();
     M.closeDrawer();
     M.closeSheet();
@@ -1943,6 +1970,11 @@
 
   M._sheetOnClose = null;
   M.openSheet = function (opts) {
+    if (M._sheetOnClose) {
+      const prevCb = M._sheetOnClose;
+      M._sheetOnClose = null;
+      try { prevCb(); } catch (e) {}
+    }
     const bd = document.getElementById('mSheetBackdrop');
     const sh = document.getElementById('mSheet');
     const title = document.getElementById('mSheetTitle');
@@ -2079,6 +2111,7 @@
   }
 
   M.forceAppUpdate = async function () {
+    M._reloadingSw = true;
     M.toast('🚀 בודק ומוריד גרסה חדשה...', 4000);
     try {
       if ('caches' in window) {
@@ -2122,12 +2155,30 @@
     updateOfflineBanner();
     window.addEventListener('online', () => {
       updateOfflineBanner();
-      M.toast('חזרת לחיבור — מסנכרן נתונים...');
-      M.syncLiveFromAppsScript(false);
+      if (M.state.role) {
+        M.toast('חזרת לחיבור — מסנכרן נתונים...');
+        M.syncLiveFromAppsScript(false);
+      }
     });
     window.addEventListener('offline', updateOfflineBanner);
     window.addEventListener('orientationchange', () => {
       setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
+    });
+    document.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape') return;
+      const gm = document.getElementById('yonatanGameModal');
+      if (gm && !gm.classList.contains('hidden') && window.closeYonatanGameModal) {
+        window.closeYonatanGameModal();
+      } else if (document.getElementById('mBirthdayModal') && M.closeBirthdayModal) {
+        M.closeBirthdayModal();
+      } else {
+        const sh = document.getElementById('mSheet');
+        const dr = document.getElementById('mDrawer');
+        const ch = document.getElementById('mChatOverlay');
+        if (sh && !sh.classList.contains('hidden')) M.closeSheet();
+        else if (dr && !dr.classList.contains('hidden')) M.closeDrawer();
+        else if (ch && !ch.classList.contains('hidden') && M.closeChatOverlay) M.closeChatOverlay();
+      }
     });
 
     // Hardware Back Button support (handles game modal, birthday modal, sheet, drawer, and in-chat room back)

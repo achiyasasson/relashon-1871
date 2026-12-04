@@ -146,3 +146,119 @@ html.dark .card-luxury:hover,
   outline: none !important;
   box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.18) !important;
 }
+
+/* === v18.7.2: Nightly Maintenance Polish (Z-Index, Contrast, Responsive Tablet & A11y) === */
+#toast {
+  z-index: 10080 !important;
+}
+#liveAlertBanner {
+  z-index: 10075 !important;
+}
+body::before {
+  z-index: 48 !important;
+}
+.pinned-sticky-note {
+  z-index: 42 !important;
+}
+.pinned-sticky-note.is-dragging {
+  z-index: 46 !important;
+}
+
+/* Light-mode contrast inside lock screen pending/error boxes */
+html:not(.dark) #tacticalLockScreen #authPendingBox {
+  background: #fffbeb !important;
+  border-color: #fcd34d !important;
+}
+html:not(.dark) #tacticalLockScreen #authPendingTitle {
+  color: #92400e !important;
+}
+html:not(.dark) #tacticalLockScreen #authPendingEmail {
+  color: #b45309 !important;
+}
+html:not(.dark) #tacticalLockScreen #authPendingDesc {
+  color: #78350f !important;
+}
+html:not(.dark) #tacticalLockScreen #authPendingBox button.bg-emerald-600 {
+  color: #ffffff !important;
+}
+html:not(.dark) #tacticalLockScreen #lockScreenError {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+}
+html:not(.dark) #tacticalLockScreen #lockScreenError span {
+  color: #b91c1c !important;
+}
+
+/* Hero padding clearance for lamp cord on >=640px */
+@media (min-width: 640px) {
+  #yonatanHeroCard {
+    padding-left: 68px !important;
+  }
+}
+
+/* Prevent KPI 3-column squeeze below 640px */
+@media (max-width: 639px) {
+  .ew-inline-kpis {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Tablet (<1024px) header/sticky-filter clearance & Brigade Chat info pane overlay */
+@media (max-width: 1023px) {
+  #calStickyFilterBar {
+    top: 104px !important;
+  }
+  #brigadeChatModal .wa-sidebar {
+    width: 260px !important;
+  }
+  #brigadeChatModal .wa-info-pane {
+    position: absolute !important;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    box-shadow: 8px 0 28px rgba(15, 23, 42, 0.25);
+  }
+}
+
+/* Compact tablet navigation bar (<1024px) */
+#v16CompactNavBar .v16-compact-tab {
+  background: rgba(255, 255, 255, 0.9);
+  color: #334155;
+  border: 1px solid rgba(203, 213, 225, 0.8);
+}
+html.dark #v16CompactNavBar .v16-compact-tab {
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+  border-color: rgba(71, 85, 105, 0.7);
+}
+#v16CompactNavBar .v16-compact-tab.is-active {
+  background: linear-gradient(135deg, #6b2219, #365066);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+}
+body.viewer-mode #v16CompactNavBar [data-v16-admin-only="1"] {
+  display: none !important;
+}
+
+/* Game HUD pop animation & accessibility */
+@keyframes ygHudPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.yg-hud-pop {
+  animation: ygHudPop 0.22s ease;
+}
+:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orb-1, .orb-2, .orb-3, .emblem-pulse-box, .yg-hud-pop,
+  #overviewNextBirthdayCard i[data-lucide="cake"], #overviewNextBirthdayCard svg {
+    animation: none !important;
+  }
+}

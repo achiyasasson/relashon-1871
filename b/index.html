@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>🎂 מזל טוב! • חטיבת יהונתן 187</title>
   <meta name="description" content="ברכת יום הולדת חגיגית מחטיבת יהונתן 187 🎂🎈" />
   <meta property="og:title" content="🎂 מזל טוב מחטיבת יהונתן 187!" />
@@ -16,7 +16,7 @@
   <style>
     *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0; padding: 0; width: 100%; min-height: 100dvh; overflow: hidden;
+      margin: 0; padding: 0; width: 100%; min-height: 100dvh; overflow-x: hidden; overflow-y: auto;
       font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       background: radial-gradient(circle at 50% 18%, #581c87 0%, #1e1b4b 48%, #070b1a 100%);
       color: #fff; display: flex; align-items: center; justify-content: center;
@@ -39,7 +39,7 @@
       100% { transform: translateY(-120dvh) rotate(-4deg); opacity: 0; }
     }
     .card {
-      position: relative; z-index: 3; width: 100%; max-width: 410px;
+      position: relative; z-index: 3; width: 100%; max-width: 410px; margin: auto;
       background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
       border: 1.5px solid rgba(244, 114, 182, 0.55); border-radius: 28px;
       padding: 28px 22px 24px; text-align: center;
@@ -48,11 +48,15 @@
       animation: cardPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
     @keyframes cardPop { 0% { opacity: 0; transform: scale(0.92) translateY(14px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+    @media (prefers-reduced-motion: reduce) {
+      .balloon, .card { animation: none !important; }
+      .balloons { display: none; }
+    }
     .crest-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
     .crest { width: 78px; height: 78px; border-radius: 20px; object-fit: cover; border: 2.5px solid rgba(251, 191, 36, 0.72); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
     .crest-cake { position: absolute; bottom: -8px; left: -10px; font-size: 30px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5)); }
     .brigade-pill { padding: 4px 14px; border-radius: 999px; background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.45); color: #fde68a; font-size: 12.5px; font-weight: 700; }
-    h1 { margin: 4px 0 0; font-size: 27px; font-weight: 800; background: linear-gradient(135deg, #fbcfe8, #fde68a, #c4b5fd); -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.2; }
+    h1 { margin: 4px 0 0; font-size: 27px; font-weight: 800; background: linear-gradient(135deg, #fbcfe8, #fde68a, #c4b5fd); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.2; }
     .person-name { margin: 0; font-size: 24px; font-weight: 800; color: #ffffff; word-break: break-word; }
     .wish-box { width: 100%; padding: 14px 16px; border-radius: 18px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 15px; line-height: 1.55; color: #f1f5f9; }
     .burst-btn { margin-top: 6px; width: 100%; min-height: 48px; border: 0; border-radius: 16px; background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; font-family: inherit; font-size: 15.5px; font-weight: 800; cursor: pointer; box-shadow: 0 10px 26px rgba(236, 72, 153, 0.36); transition: transform 0.12s; }
@@ -170,7 +174,8 @@
         setTimeout(function () { spawnBurst(canvas.width * 0.5, canvas.height * 0.16, 40); }, 360);
       }
 
-      celebrateSalvo();
+      var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) celebrateSalvo();
       document.getElementById('moreFxBtn').addEventListener('click', celebrateSalvo);
       document.addEventListener('pointerdown', function (e) {
         if (e.target && e.target.id === 'moreFxBtn') return;
@@ -178,9 +183,11 @@
       });
 
       var tick = 0;
+      var rafId = null;
       function loop() {
+        if (document.hidden) { rafId = null; return; }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        if (++tick % 44 === 0) spawnBurst();
+        if (!reducedMotion && ++tick % 44 === 0) spawnBurst();
         for (var i = particles.length - 1; i >= 0; i--) {
           var p = particles[i];
           p.x += p.vx; p.y += p.vy; p.vy += 0.055; p.life -= 0.015;
@@ -190,9 +197,12 @@
           else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
         }
         ctx.globalAlpha = 1;
-        requestAnimationFrame(loop);
+        rafId = requestAnimationFrame(loop);
       }
-      requestAnimationFrame(loop);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && !rafId) rafId = requestAnimationFrame(loop);
+      });
+      rafId = requestAnimationFrame(loop);
     })();
   </script>
 </body>

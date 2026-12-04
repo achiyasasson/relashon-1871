@@ -11,6 +11,10 @@
   if (!M) return;
   const db = M.db;
 
+  function safeAvUrl(u) {
+    return (typeof u === 'string' && (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(u) || /^https:\/\//i.test(u))) ? u : '';
+  }
+
   // ==================== 1. SLIDE-IN DRAWER ====================
   M.renderDrawerContent = function () {
     const body = document.getElementById('mDrawerBody');
@@ -387,9 +391,10 @@
           ${Object.entries(byEmoji).map(([emj, info]) => `<button type="button" class="m-react-pill ${info.mine ? 'mine' : ''}" data-react-msg="${M.esc(m.id)}" data-react-emj="${M.esc(emj)}">${M.esc(emj)} ${info.count}</button>`).join('')}
         </div>` : '';
 
+      const safeMsgAv = safeAvUrl(avUrl);
       const avHtml = !mine
         ? (!grouped
-          ? `<div class="m-msg-mini-av" style="background:${senderColor(em)}">${avUrl ? `<img src="${M.esc(avUrl)}" alt="" />` : M.esc(avInit)}</div>`
+          ? `<div class="m-msg-mini-av" style="background:${senderColor(em)}">${safeMsgAv ? `<img src="${M.esc(safeMsgAv)}" alt="" />` : M.esc(avInit)}</div>`
           : `<div style="width:28px;flex-shrink:0"></div>`)
         : '';
 
@@ -568,9 +573,10 @@
             const otherEm = r.type === 'dm' ? (r.members || []).find(e => M.normEmail(e) !== M.state.email) : '';
             const otherProf = otherEm ? M.state.profiles[otherEm] : null;
             const otherOnline = otherProf && otherProf.lastSeen && otherProf.lastSeen.toMillis && (nowMs - otherProf.lastSeen.toMillis()) < 300000;
+            const safeOtherAv = otherProf ? safeAvUrl(otherProf.avatarData) : '';
             const avContent = r.id === 'room_general'
               ? '<img src="./icon-192.png" alt="" />'
-              : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : (r.type === 'group' ? '👥' : M.esc(title.charAt(0))));
+              : (safeOtherAv ? `<img src="${M.esc(safeOtherAv)}" alt="" />` : (r.type === 'group' ? '👥' : M.esc(title.charAt(0))));
             return `
               <button type="button" class="m-room-item" data-open-room="${M.esc(r.id)}">
                 <div class="m-rel" style="flex-shrink:0">
@@ -637,7 +643,7 @@
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
             </button>
             <div class="m-avatar" style="width:40px;height:40px;font-size:15px;background:${room.type === 'dm' ? senderColor(otherEm) : '#1dab61'};color:#fff">
-              ${room.id === 'room_general' ? '<img src="./icon-192.png" alt="" />' : (otherProf && otherProf.avatarData ? `<img src="${M.esc(otherProf.avatarData)}" alt="" />` : M.esc(title.charAt(0)))}
+              ${room.id === 'room_general' ? '<img src="./icon-192.png" alt="" />' : (otherProf && safeAvUrl(otherProf.avatarData) ? `<img src="${M.esc(safeAvUrl(otherProf.avatarData))}" alt="" />` : M.esc(title.charAt(0)))}
             </div>
             <div style="min-width:0;flex:1">
               <strong class="m-truncate" style="display:block;font-size:15.5px;font-weight:700">${M.esc(title)}</strong>
@@ -1012,11 +1018,11 @@
           foot.querySelector('#mTplCopy').addEventListener('click', () => M.copyText(prev.value));
           foot.querySelector('#mTplSend').addEventListener('click', () => {
             const c = sel.value !== '' ? s.contacts[Number(sel.value)] : null;
-            window.open(M.waUrl(c ? c.phone : '', prev.value), '_blank');
+            window.open(M.waUrl(c ? c.phone : '', prev.value), '_blank', 'noopener,noreferrer');
           });
           astBtn.addEventListener('click', () => {
             const c = sel.value !== '' ? s.contacts[Number(sel.value)] : null;
-            if (c && c.assistantPhone) window.open(M.waUrl(c.assistantPhone, prev.value), '_blank');
+            if (c && c.assistantPhone) window.open(M.waUrl(c.assistantPhone, prev.value), '_blank', 'noopener,noreferrer');
           });
         }
       });
@@ -1051,7 +1057,7 @@
               const red = !isAdmin && (c.redacted || M.isSeniorContact(c));
               return `<div class="m-card m-card-tight m-row-between">
                 <div><strong>${M.esc(M.contactFullName(c))}</strong><div class="m-subtle">${M.esc(c.role)}</div></div>
-                ${!red && c.phone ? `<div class="m-row"><a class="m-btn m-btn-primary-soft m-btn-xs" href="tel:${M.esc(M.normPhone(c.phone))}">📞</a><a class="m-btn m-btn-emerald-soft m-btn-xs" href="${M.esc(M.waUrl(c.phone))}" target="_blank">💬</a></div>` : ''}
+                ${!red && c.phone ? `<div class="m-row"><a class="m-btn m-btn-primary-soft m-btn-xs" href="tel:${M.esc(M.normPhone(c.phone))}" aria-label="התקשר">📞</a><a class="m-btn m-btn-emerald-soft m-btn-xs" href="${M.esc(M.waUrl(c.phone))}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ">💬</a></div>` : ''}
               </div>`;
             }).join('') : ''}
 
@@ -1109,7 +1115,7 @@
           <div class="m-form-stack">
             <div class="m-row" style="justify-content:center;gap:14px">
               <div class="m-avatar" style="width:68px;height:68px;font-size:26px" id="mPaAvPreview">
-                ${prof.avatarData ? `<img src="${M.esc(prof.avatarData)}" alt="" />` : M.esc((M.state.displayName || 'U').charAt(0))}
+                ${safeAvUrl(prof.avatarData) ? `<img src="${M.esc(safeAvUrl(prof.avatarData))}" alt="" />` : M.esc((M.state.displayName || 'U').charAt(0))}
               </div>
               <div class="m-btn-stack">
                 <label class="m-btn m-btn-primary-soft m-btn-sm">📷 העלה תמונה<input type="file" id="mPaAvFile" accept="image/*" hidden /></label>
@@ -1851,7 +1857,7 @@
     wrap.addEventListener('click', e => { if (e.target === wrap) M.closeBirthdayModal(); });
     wrap.querySelector('#mBdayWaBtn').addEventListener('click', () => {
       const msg = `🎂🎈 מזל טוב ענק ${cleanName}!\nמאחלים לך בריאות, אושר והצלחה רבה — חטיבת יהונתן 187 🫡🎉\n\nפתחנו לך ברכה חגיגית באתר החטיבה 👇\n${shareUrl}`;
-      window.open(M.waUrl(canPhone, msg), '_blank');
+      window.open(M.waUrl(canPhone, msg), '_blank', 'noopener,noreferrer');
     });
     wrap.querySelector('#mBdayCopyLinkBtn').addEventListener('click', () => {
       M.copyText(shareUrl, 'קישור החגיגה הועתק ללוח ✓');
@@ -1863,7 +1869,9 @@
       M.switchTab('calendar');
     });
 
-    // Fireworks + confetti canvas loop
+    // Fireworks + confetti canvas loop (respects reduced motion & tab visibility)
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
     const canvas = wrap.querySelector('#mBdayCanvas');
     const ctx = canvas.getContext('2d');
     const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
@@ -1885,6 +1893,10 @@
     let tick = 0;
     const loop = () => {
       if (!document.getElementById('mBirthdayModal')) return;
+      if (document.hidden) {
+        _bdayRaf = requestAnimationFrame(loop);
+        return;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (++tick % 48 === 0) spawnBurst();
       for (let i = parts.length - 1; i >= 0; i--) {
