@@ -9,6 +9,9 @@ html:not(.dark) button[onclick="toggleDarkMode()"] [data-lucide="moon"] { displa
 html:not(.dark) button[onclick="toggleDarkMode()"] svg.lucide-sun,
 html:not(.dark) button[onclick="toggleDarkMode()"] [data-lucide="sun"] { display: block !important; color: #d97706 !important; stroke: #d97706 !important; }
 
+/* Hide legacy mobile-fullscreen calendar header/FAB on desktop */
+.cal-fs-only, #calFsHeader, #calFsFab { display: none !important; }
+
 /* === Phase 3 (v16.0.0): Operational Mode (מצב חמ״ל) & Print Command Brief === */
 body.ops-mode-active #quickPostItWrap,
 body.ops-mode-active #pinnedNotesLayer,
