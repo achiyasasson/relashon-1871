@@ -264,11 +264,20 @@
         const prevScrollTop = boxBefore ? boxBefore.scrollTop : 0;
         const wasNearBottom = !boxBefore || (boxBefore.scrollHeight - boxBefore.scrollTop - boxBefore.clientHeight) < 120;
 
+        const prevLastId = chat.messages.length ? chat.messages[chat.messages.length - 1].id : '';
         const list = [];
         snap.forEach(doc => list.push(Object.assign({ id: doc.id }, doc.data())));
         list.reverse();
         chat.messages = list;
         markRoomRead(roomId);
+        if (!initialLoad && list.length) {
+          const newestMsg = list[list.length - 1];
+          if (newestMsg && newestMsg.id !== prevLastId && M.normEmail(newestMsg.senderEmail) !== M.state.email) {
+            if (window.RelashonFX && typeof window.RelashonFX.triggerChatMagic === 'function') {
+              window.RelashonFX.triggerChatMagic(newestMsg.text);
+            }
+          }
+        }
 
         // Listen to reactions on last 25 messages (batched via RAF to avoid 25x DOM thrash!)
         chat.unsubReacts.forEach(fn => { try { fn(); } catch (e) {} });
@@ -492,6 +501,9 @@
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
     await batch.commit();
+    if (window.RelashonFX && typeof window.RelashonFX.triggerChatMagic === 'function') {
+      window.RelashonFX.triggerChatMagic(clean);
+    }
     // Send real background FCM Web Push to other room members (works even when app is closed!)
     const activeRoom = chat.rooms.find(r => r.id === chat.activeRoomId) || { id: chat.activeRoomId };
     M.sendCloudPush({
@@ -1056,12 +1068,15 @@
               </button>`).join('') : ''}
 
             <div class="m-subtle" style="font-weight:800;margin-top:6px">⚡ פעולות מהירות</div>
+            ${q === '187' ? `<button type="button" class="m-btn m-btn-emerald m-btn-full" id="mQsSecret187">🟢 קוד סודי 187 — הפעל/כבה מצב רדאר טקטי 🛡️</button>` : ''}
             <button type="button" class="m-btn m-btn-soft m-btn-full" id="mQsPrint">🖨️ הפקת תדריך יומי להדפסה / PDF</button>
             <button type="button" class="m-btn m-btn-soft m-btn-full" id="mQsConf">⚠️ בדיקת חפיפות בלו״ז הקרוב</button>
           `;
 
           res.querySelectorAll('[data-qs-ev]').forEach(b => b.addEventListener('click', () => M.openEventSheet(b.dataset.qsEv)));
           res.querySelectorAll('[data-qs-tk]').forEach(b => b.addEventListener('click', () => M.openTaskEditSheet(b.dataset.qsTk)));
+          const s187 = res.querySelector('#mQsSecret187');
+          if (s187) s187.addEventListener('click', () => { M.closeSheet(); window.RelashonFX && window.RelashonFX.toggleRadarMode(); });
           res.querySelector('#mQsPrint').addEventListener('click', () => { M.closeSheet(); M.openPrintCommandBrief('day'); });
           res.querySelector('#mQsConf').addEventListener('click', () => M.openConflictsSheet());
         };
@@ -1111,7 +1126,10 @@
             <label class="m-check-row"><input type="checkbox" id="mPaTicker" ${localStorage.getItem('relashon_show_ticker') !== 'false' ? 'checked' : ''} /><span>📰 הצג פס עדכונים רץ במסך הבית</span></label>
 
             <div class="m-card m-card-tight m-ops-hide">
-              <strong>🎮 שיאי משחקי חטיבה 187</strong>
+              <div class="m-row-between">
+                <strong>🎮 שיאי משחקי חטיבה 187</strong>
+                <button type="button" class="m-btn m-btn-amber-soft m-btn-xs" id="mPaOpenLb">🏆 טבלת אלופים</button>
+              </div>
               <div class="m-row-between m-subtle" style="margin-top:6px">
                 <span>🎯 קשת יהונתן: <strong>${M.esc(hsArch)}</strong></span>
                 <span>🛡️ הגן על המגן: <strong>${M.esc(hsDef)}</strong></span>
@@ -1177,6 +1195,8 @@
             body.querySelector('#mPaNotif').addEventListener('change', e => localStorage.setItem('relashon_notif_enabled', e.target.checked ? 'true' : 'false'));
             body.querySelector('#mPaMute').addEventListener('change', e => localStorage.setItem('relashon_sound_muted', e.target.checked ? 'true' : 'false'));
             body.querySelector('#mPaTicker').addEventListener('change', e => { localStorage.setItem('relashon_show_ticker', e.target.checked ? 'true' : 'false'); M.renderCurrentView(); });
+            const paLb = body.querySelector('#mPaOpenLb');
+            if (paLb) paLb.addEventListener('click', () => { M.closeSheet(); window.RelashonFX && window.RelashonFX.openLeaderboardModal(); });
             const avFile = body.querySelector('#mPaAvFile');
             avFile.addEventListener('change', () => {
               const f = avFile.files && avFile.files[0];

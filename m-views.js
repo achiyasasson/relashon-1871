@@ -66,8 +66,14 @@
     const isAdmin = s.role === 'admin';
     const today = M.getTodayIsoIl();
     const hour = Number(M.getNowClockIl().split(':')[0] || 12);
-    const greet = hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
     const firstName = String(s.displayName || '').split(' ')[0] || 'מפקד';
+    const isNightOwl = window.RelashonFX && typeof window.RelashonFX.isNightOwlHour === 'function' && window.RelashonFX.isNightOwlHour();
+    const greetLine = isNightOwl
+      ? window.RelashonFX.getNightOwlGreeting(firstName)
+      : `${hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב'}, ${firstName} 👋`;
+    const owlBadge = isNightOwl
+      ? `<button type="button" class="r187-owl-pill m-ops-hide" id="mOvNightOwlBtn">🦉 ${window.RelashonFX.isWarmNightOn() ? 'תאורה חמה פעילה ✓' : 'תאורה חמה לעיניים'}</button>`
+      : '';
 
     const todayEvs = s.events
       .filter(ev => M.getEventDateIso(ev) === today)
@@ -128,9 +134,9 @@
         <section class="m-hero">
           <div class="m-hero-top">
             <div>
-              <h1 class="m-hero-greet">${greet}, ${M.esc(firstName)} 👋</h1>
+              <h1 class="m-hero-greet">${M.esc(greetLine)}</h1>
               <div class="m-hero-date">${M.esc(M.formatHeDate(today))}</div>
-              <div class="m-hero-date" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">${M.esc(M.getHebrewCalendarDate(today))} ${shabbatBadge}</div>
+              <div class="m-hero-date" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">${M.esc(M.getHebrewCalendarDate(today))} ${shabbatBadge} ${owlBadge}</div>
             </div>
             <div class="m-hero-clock" id="mOverviewClock">${M.esc(M.getNowClockIl())}</div>
           </div>
@@ -236,6 +242,7 @@
     const pr = main.querySelector('#mOvPrintBrief'); if (pr) pr.addEventListener('click', () => M.openPrintCommandBrief && M.openPrintCommandBrief('day'));
     const st = main.querySelector('#mOvStickies'); if (st) st.addEventListener('click', () => M.openStickyNotesSheet && M.openStickyNotesSheet());
     const sh = main.querySelector('#mOvShabbatBtn'); if (sh) sh.addEventListener('click', () => { M.playChime(); M.toast('🕯️ שבת שלום ומבורכת לחטיבת יהונתן 187! ☕'); });
+    const owl = main.querySelector('#mOvNightOwlBtn'); if (owl) owl.addEventListener('click', () => { if (window.RelashonFX) { window.RelashonFX.toggleWarmNight(); M.renderCurrentView(); } });
     const cf = main.querySelector('#mOvConflicts'); if (cf) cf.addEventListener('click', () => M.openConflictsSheet());
     const tp = main.querySelector('#mOvTemplates'); if (tp) tp.addEventListener('click', () => M.switchTab('templates'));
     const dbBtn = main.querySelector('#mOvDailyBrief'); if (dbBtn) dbBtn.addEventListener('click', () => M.triggerDailyBriefingTask(true));

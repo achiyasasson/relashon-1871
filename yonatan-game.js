@@ -313,6 +313,9 @@
     if (val > b) {
       _cachedBest = val;
       try { localStorage.setItem(_getBestKey(), String(val)); } catch (e) {}
+      if (window.RelashonFX && typeof window.RelashonFX.submitGameScore === 'function') {
+        window.RelashonFX.submitGameScore(_mode, val);
+      }
       return val;
     }
     _cachedBest = b;
