@@ -1,4 +1,4 @@
-const CACHE_NAME = 'relashon-187-maint-v118';
+const CACHE_NAME = 'relashon-187-v119';
 const ICON_URL = './icon-192.png';
 
 self.addEventListener('install', function () {
@@ -101,7 +101,7 @@ self.addEventListener('notificationclick', function (event) {
   var absUrl = self.registration.scope;
   try {
     var parsed = new URL(urlToOpen, self.registration.scope);
-    if (parsed.origin === self.location.origin) absUrl = parsed.href;
+    if (parsed.origin === self.location.origin && parsed.href.indexOf(self.registration.scope) === 0) absUrl = parsed.href;
   } catch (e) {}
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {

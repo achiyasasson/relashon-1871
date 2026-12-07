@@ -12,7 +12,7 @@
   const db = M.db;
 
   function safeAvUrl(u) {
-    return (typeof u === 'string' && (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(u) || /^https:\/\//i.test(u))) ? u : '';
+    return typeof M.safeAvatarUrl === 'function' ? M.safeAvatarUrl(u) : '';
   }
 
   // ==================== 1. SLIDE-IN DRAWER ====================
@@ -64,7 +64,7 @@
         <button type="button" class="m-drawer-item" data-dr="templates"><span class="m-drawer-item-left"><span>📝</span><span>תבניות WhatsApp (7)</span></span><span>‹</span></button>
         ${isSuper ? `<button type="button" class="m-drawer-item" data-dr="access"><span class="m-drawer-item-left"><span>🔐</span><span>ניהול גישות ומנהלים</span></span>${pendAcc ? `<span class="m-tag m-tag-red">${pendAcc}</span>` : '<span>‹</span>'}</button>` : ''}
         <button type="button" class="m-drawer-item" data-dr="ops"><span class="m-drawer-item-left"><span>🛡️</span><span>${M.state.operationalMode ? 'כבה מצב חמ״ל' : 'הפעל מצב חמ״ל'}</span></span><span>${M.state.operationalMode ? 'פעיל' : 'כבוי'}</span></button>
-        <button type="button" class="m-drawer-item" data-dr="cloud"><span class="m-drawer-item-left"><span>☁️</span><span>סנכרון ענן (Apps Script)</span></span><span>‹</span></button>
+        ${isSuper ? `<button type="button" class="m-drawer-item" data-dr="cloud"><span class="m-drawer-item-left"><span>☁️</span><span>סנכרון ענן (Apps Script)</span></span><span>‹</span></button>` : ''}
         <button type="button" class="m-drawer-item" data-dr="backup"><span class="m-drawer-item-left"><span>💾</span><span>גיבוי ושחזור נתונים</span></span><span>‹</span></button>
       ` : ''}
     `;
@@ -329,7 +329,7 @@
     // @mentions
     html = html.replace(/(^|\s)(@[\u0590-\u05FFa-zA-Z0-9_״"׳'-]+)/g, '$1<span style="font-weight:800;text-decoration:underline">$2</span>');
     // URLs
-    html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="text-decoration:underline;color:inherit">$1</a>');
+    html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;color:inherit">$1</a>');
     return html;
   }
 
@@ -509,14 +509,11 @@
     if (window.RelashonFX && typeof window.RelashonFX.triggerChatMagic === 'function') {
       window.RelashonFX.triggerChatMagic(clean);
     }
-    // Send real background FCM Web Push to other room members (works even when app is closed!)
-    const activeRoom = chat.rooms.find(r => r.id === chat.activeRoomId) || { id: chat.activeRoomId };
+    // Send real background FCM Web Push to other room members (server verifies messageId & derives text)
     M.sendCloudPush({
       target: 'chat',
       roomId: chat.activeRoomId,
-      roomMembers: activeRoom.members || [],
-      title: `💬 ${M.state.displayName || M.state.email.split('@')[0]} (${roomDisplayTitle(activeRoom)})`,
-      body: clean.slice(0, 180),
+      messageId: msgRef.id,
       tag: 'chat-' + chat.activeRoomId
     });
   }
@@ -846,7 +843,7 @@
               }).join('')}
             </div>
           </div>
-          ${links.length ? `<div><strong style="font-size:13.5px">🔗 קישורים משותפים (${links.length})</strong><div class="m-stack-sm" style="margin-top:6px">${links.slice(-10).map(u => `<a class="m-truncate" href="${M.esc(u)}" target="_blank" rel="noopener">${M.esc(u)}</a>`).join('')}</div></div>` : ''}
+          ${links.length ? `<div><strong style="font-size:13.5px">🔗 קישורים משותפים (${links.length})</strong><div class="m-stack-sm" style="margin-top:6px">${links.slice(-10).map(u => `<a class="m-truncate" href="${M.esc(u)}" target="_blank" rel="noopener noreferrer">${M.esc(u)}</a>`).join('')}</div></div>` : ''}
         </div>`,
       onMount(body) {
         body.querySelector('#mChatExportBtn').addEventListener('click', () => {
@@ -1461,15 +1458,25 @@
             M.toast('המייל אושר ✓');
             render();
           });
+          const cleanupRevokedPushTokens = async (targetEmail) => {
+            const em = M.normEmail(targetEmail);
+            if (!em) return;
+            try {
+              const snap = await db.collection('push_tokens').where('email', '==', em).get();
+              await Promise.all(snap.docs.map(doc => doc.ref.delete().catch(() => {})));
+            } catch (e) {}
+          };
           body.querySelectorAll('[data-acc-st]').forEach(b => b.addEventListener('click', async () => {
             await db.collection('access_requests').doc(b.dataset.accId).update({ status: b.dataset.accSt, updatedAt: new Date().toISOString() });
-            M.toast(b.dataset.accSt === 'approved' ? 'אושר ✓' : 'נדחה');
+            if (b.dataset.accSt !== 'approved') await cleanupRevokedPushTokens(b.dataset.accId);
+            M.toast(b.dataset.accSt === 'approved' ? 'אושר ✓' : 'נדחה והתראות המשתמש נמחקו');
             render();
           }));
           body.querySelectorAll('[data-acc-del]').forEach(b => b.addEventListener('click', async () => {
             if (!(await M.confirmSheet('להסיר גישה למשתמש זה?', 'הסר גישה'))) return;
             await db.collection('access_requests').doc(b.dataset.accDel).delete();
-            M.toast('הגישה הוסרה');
+            await cleanupRevokedPushTokens(b.dataset.accDel);
+            M.toast('הגישה והתראות המשתמש הוסרו');
             render();
           }));
         }
@@ -1522,12 +1529,8 @@
 
           ${M.state.isSuperAdmin ? `
             <div class="m-card m-card-tight m-stack-sm" id="mNgAdminSetupCard">
-              <strong>🔐 הגדרת שרת Push בענן (מנהל — חד-פעמי)</strong>
-              <p class="m-subtle" style="margin:0">בחר את קובץ המפתח <code>relashon-187-firebase-adminsdk-*.json</code> מתיקיית ההורדות כדי להפעיל שליחת Push כשהאתר סגור + תזכורות 15 דקות לפני דיונים.</p>
-              <label class="m-btn m-btn-amber m-btn-full">
-                📤 בחר קובץ Service Account JSON
-                <input type="file" id="mNgSaFile" accept="application/json,.json" hidden />
-              </label>
+              <strong>🔐 הגדרת שרת Push בענן (מנהל ראשי)</strong>
+              <p class="m-subtle" style="margin:0">מטעמי אבטחת מידע, מפתחות Service Account אינם מועלים דרך הדפדפן. הגדר את <code>FCM_CLIENT_EMAIL</code> ו-<code>FCM_PRIVATE_KEY</code> ישירות ב-Apps Script → Project Settings → Script Properties.</p>
             </div>` : ''}
 
           <div class="m-card m-card-tight m-stack-sm">
@@ -1616,35 +1619,6 @@
           else showDiag('✕ שגיאה בשליחה: ' + r.error, true);
         });
 
-        const saInp = body.querySelector('#mNgSaFile');
-        if (saInp) {
-          saInp.addEventListener('change', async () => {
-            const f = saInp.files && saInp.files[0];
-            if (!f) return;
-            try {
-              const parsed = JSON.parse(await f.text());
-              if (!parsed.client_email || !parsed.private_key) {
-                showDiag('✕ הקובץ אינו קובץ Service Account JSON תקין', true);
-                return;
-              }
-              showDiag('⏳ מעלה מפתח מאובטח לשרת Apps Script ומפעיל תזכורות אוטומטיות...', false);
-              const res = await M.postAppsScript('setup_fcm_config', {
-                clientEmail: parsed.client_email,
-                privateKey: parsed.private_key
-              });
-              if (res && res.configured) {
-                if (srvLbl) { srvLbl.textContent = '✓ פעיל'; srvLbl.style.color = 'var(--emerald)'; }
-                showDiag('✅ שרת ה-Push הופעל + תזכורות 5 דקות הופעלו בענן! אפשר לבדוק עכשיו למעלה.', false);
-                M.toast('🔥 שרת ה-Push פעיל!');
-              } else {
-                showDiag('✕ שגיאה בהגדרה: ' + ((res && res.error) || 'נסה שוב'), true);
-              }
-            } catch (err) {
-              showDiag('✕ שגיאה בקריאת הקובץ: ' + (err.message || ''), true);
-            }
-          });
-        }
-
         body.querySelector('#mNgOsOpenChk').addEventListener('change', e => {
           localStorage.setItem('relashon_notif_os_open', e.target.checked ? 'true' : 'false');
         });
@@ -1694,13 +1668,16 @@
 
   // ==================== 10. ADMIN SYSTEM TOOLS ====================
   M.openCloudSyncSheet = function () {
-    if (M.state.role !== 'admin') return;
+    if (!M.state.isSuperAdmin) {
+      M.toast('הגדרת כתובת סנכרון הענן זמינה למנהל הראשי בלבד');
+      return;
+    }
     M.openSheet({
       title: '☁️ הגדרות סנכרון ענן (Apps Script)',
       html: `
         <div class="m-form-stack">
           <div class="m-field">
-            <label>כתובת Web App URL</label>
+            <label>כתובת Web App URL מאומתת</label>
             <input id="mCloudUrlInp" type="url" dir="ltr" value="${M.esc(M.state.cloudUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
           </div>
           <button type="button" class="m-btn m-btn-primary m-btn-full" id="mCloudSaveBtn">💾 שמור וסנכרן עכשיו</button>
@@ -1708,11 +1685,18 @@
       onMount(body) {
         body.querySelector('#mCloudSaveBtn').addEventListener('click', async () => {
           const url = body.querySelector('#mCloudUrlInp').value.trim();
+          if (url && !M.isTrustedAppsScriptUrl(url)) {
+            M.toast('כתובת לא תקינה — חובה כתובת Google Apps Script מאובטחת (/exec)');
+            return;
+          }
           M.state.cloudUrl = url;
-          try { localStorage.setItem('relashon_cloud_url', url); } catch (e) {}
+          try {
+            if (url) localStorage.setItem('relashon_cloud_url', url);
+            else localStorage.removeItem('relashon_cloud_url');
+          } catch (e) {}
           await M.saveBureauData({ cloudUrl: url });
           M.closeSheet();
-          M.syncLiveFromAppsScript(true);
+          if (url) M.syncLiveFromAppsScript(true);
         });
       }
     });

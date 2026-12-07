@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://fcm.googleapis.com https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com https://script.google.com https://script.googleusercontent.com https://accounts.google.com wss://*.firebaseio.com; frame-src 'self' https://calendar.google.com https://relashon-187.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>רל״שון 187 • חטיבת יהונתן (מובייל)</title>
   <meta name="description" content="מערכת השליטה, הלו״ז, אישורי ההגעה, האלפון והמשימות של לשכת חטיבת יהונתן 187 — גרסת מובייל" />
   <meta name="theme-color" content="#0f172a" />
@@ -10,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="רל״שון 187" />
-  <link rel="manifest" href="./manifest.json?v=18.7.2" />
+  <link rel="manifest" href="./manifest.json?v=18.8.0" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
 
@@ -19,7 +22,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./mobile.css?v=18.7.2" />
+  <link rel="stylesheet" href="./mobile.css?v=18.8.0" />
 
   <!-- Apply saved theme & iOS Dynamic Island / standalone safe-area guard before paint -->
   <script>
@@ -36,11 +39,11 @@
     })();
   </script>
 
-  <!-- Firebase v10.13.0 Compat SDK (deferred to avoid render-blocking first paint) -->
-  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js" defer></script>
+  <!-- Firebase v13.4.0 Compat SDK with SRI (deferred to avoid render-blocking first paint) -->
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js" integrity="sha384-vUeQRrZnYEGSJG28QTRheyEPzsOvJZ7eZtcwAXRYwqdXxbds3zzelpA5IkfJst4T" crossorigin="anonymous" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js" integrity="sha384-8vGoPNF0eSBQDVwYPTtpMBKGLPlwt3i4Fcm0S2n/yBS9Hm/K73f8BEbq5QVm8LGu" crossorigin="anonymous" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js" integrity="sha384-rX+cv4PoaSGY6KO8wZfVsz7XHAPPHA2DR1joMSeNnOyo+O9YN4Ed7x9W4A+9rZbM" crossorigin="anonymous" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js" integrity="sha384-/QOgDjfwEvqJ0UAwKZH8I3TZ4W8ebk7PDk6UWIYc2hGanbyE65QrNB0VQuDeVkGe" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <!-- ==================== AUTH / LOCK SCREEN ==================== -->
@@ -106,7 +109,7 @@
       </div>
 
       <div class="m-auth-footer">
-        <span>גרסת מובייל 18.7.2</span>
+        <span>גרסת מובייל 18.8.0</span>
         <span>•</span>
         <button type="button" class="m-link-inline" id="mAuthForceUpdateBtn">🚀 עדכון גרסה</button>
         <span>•</span>
@@ -320,10 +323,10 @@
   <!-- ==================== CALM TOAST ==================== -->
   <div id="mToast" class="m-toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- ==================== APP SCRIPTS (CLEAN-ROOM v18.7.2) ==================== -->
-  <script src="./m-core.js?v=18.7.2" defer></script>
-  <script src="./m-views.js?v=18.7.2" defer></script>
-  <script src="./m-extra.js?v=18.7.2" defer></script>
-  <script src="./easter-eggs.js?v=18.7.2" defer></script>
+  <!-- ==================== APP SCRIPTS (CLEAN-ROOM v18.8.0) ==================== -->
+  <script src="./m-core.js?v=18.8.0" defer></script>
+  <script src="./m-views.js?v=18.8.0" defer></script>
+  <script src="./m-extra.js?v=18.8.0" defer></script>
+  <script src="./easter-eggs.js?v=18.8.0" defer></script>
 </body>
 </html>

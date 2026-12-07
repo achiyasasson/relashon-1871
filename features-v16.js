@@ -272,7 +272,8 @@
       ev.attendees.forEach(function (a) {
         if (!a) return;
         var em = String(a.email || '').toLowerCase().trim();
-        if (em && em.indexOf('187brigade') !== -1) return;
+        var calId = String(window.__brigadeCalendarId || '').toLowerCase().trim();
+        if (em && ((calId && em === calId) || em.endsWith('@group.calendar.google.com'))) return;
         var c = typeof findContactForAttendee === 'function' ? findContactForAttendee(em, a.displayName || a.name || '') : null;
         var nm = (c ? ((c.firstName || '') + ' ' + (c.lastName || '')).trim() : '') || a.displayName || a.name || em;
         var rl = (c && c.role) || '';
@@ -633,7 +634,8 @@
         if (Array.isArray(ev.attendees)) {
           ev.attendees.forEach(function (a) {
             var em = (a.email || '').toLowerCase().trim();
-            if (em && em.indexOf('187brigade') === -1) people[em] = a.displayName || a.name || em;
+            var calId = String(window.__brigadeCalendarId || '').toLowerCase().trim();
+            if (em && !(calId && em === calId) && !em.endsWith('@group.calendar.google.com')) people[em] = a.displayName || a.name || em;
           });
         }
         var txt = (ev.summary || '') + ' ' + (ev.description || '');
@@ -1260,27 +1262,31 @@
     }
   }
 
+  function _isTrustedAppsScriptUrl(u) {
+    return typeof u === 'string' && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,120}\/exec$/.test(u.trim());
+  }
+
   function _getDesktopPushBackendUrl() {
     if (window.currentUserRole === 'admin') {
       try {
         var u1 = localStorage.getItem('relashon_cloud_url');
-        if (u1 && u1.indexOf('https://') === 0) return u1.trim();
+        if (_isTrustedAppsScriptUrl(u1)) return u1.trim();
       } catch (e) {}
-      if (typeof DEFAULT_LIVE_SYNC_URL === 'string' && DEFAULT_LIVE_SYNC_URL.indexOf('https://') === 0) return DEFAULT_LIVE_SYNC_URL;
+      if (typeof DEFAULT_LIVE_SYNC_URL === 'string' && _isTrustedAppsScriptUrl(DEFAULT_LIVE_SYNC_URL)) return DEFAULT_LIVE_SYNC_URL.trim();
     }
-    if (typeof _viewerSyncEndpointUrl === 'string' && _viewerSyncEndpointUrl.indexOf('https://') === 0) return _viewerSyncEndpointUrl;
+    if (typeof _viewerSyncEndpointUrl === 'string' && _isTrustedAppsScriptUrl(_viewerSyncEndpointUrl)) return _viewerSyncEndpointUrl.trim();
     try {
       var u2 = localStorage.getItem('relashon_cloud_url');
-      if (u2 && u2.indexOf('https://') === 0) return u2.trim();
+      if (_isTrustedAppsScriptUrl(u2)) return u2.trim();
     } catch (e) {}
-    return typeof DEFAULT_LIVE_SYNC_URL === 'string' ? DEFAULT_LIVE_SYNC_URL : '';
+    return (typeof DEFAULT_LIVE_SYNC_URL === 'string' && _isTrustedAppsScriptUrl(DEFAULT_LIVE_SYNC_URL)) ? DEFAULT_LIVE_SYNC_URL.trim() : '';
   }
 
   window.relashonSendCloudPush = function (payload) {
     try {
       var url = _getDesktopPushBackendUrl();
       var u = _user();
-      if (!url || !u || typeof u.getIdToken !== 'function') return Promise.resolve({ status: 'skipped' });
+      if (!_isTrustedAppsScriptUrl(url) || !u || typeof u.getIdToken !== 'function') return Promise.resolve({ status: 'skipped' });
       return u.getIdToken().then(function (idToken) {
         return fetch(url, {
           method: 'POST',
@@ -1373,7 +1379,12 @@
 
     var dateIso = _dateIsoIl(ev);
     var timeStr = ev.allDay ? 'כל היום' : (typeof formatIsoClockIl === 'function' ? formatIsoClockIl(ev.start) : '');
-    var rawAtts = Array.isArray(ev.attendees) ? ev.attendees.filter(function (a) { return a && String(a.email || '').indexOf('187brigade') === -1; }) : [];
+    var _calIdLow = String(window.__brigadeCalendarId || '').toLowerCase().trim();
+    var rawAtts = Array.isArray(ev.attendees) ? ev.attendees.filter(function (a) {
+      if (!a) return false;
+      var em = String(a.email || '').toLowerCase().trim();
+      return !(_calIdLow && em === _calIdLow) && !em.endsWith('@group.calendar.google.com');
+    }) : [];
     var ovAll = {};
     try { ovAll = JSON.parse(localStorage.getItem('relashon_rsvp_overrides') || '{}'); } catch (e) {}
     var ovEv = ovAll[ev.id] || {};
@@ -1689,15 +1700,13 @@
   /* ==========================================================================
    * 8. SUPER-ADMIN MODE TOGGLE & DELEGATED ADMIN REQUESTS / INSTANT REVOCATION
    * ========================================================================== */
-  var _SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
   var _ownAccessUnsub = null;
   var _superAccessUnsub = null;
   var _superAccessList = [];
   var _myAdminReqStatus = '';
 
   function _isSuperAdmin() {
-    var u = _user();
-    return !!(u && u.email && u.email.toLowerCase().trim() === _SUPER_ADMIN_EMAIL);
+    return window.__isRelashonSuperAdmin === true;
   }
 
   function _syncDesktopRoleControls() {
@@ -1994,10 +2003,15 @@
       }
     } else if (!_ownAccessUnsub) {
       _ownAccessUnsub = db.collection('access_requests').doc(myEm).onSnapshot(function (snap) {
-        if (!snap.exists) return;
+        if (!snap.exists) {
+          if (typeof window.relashonCleanupV16Listeners === 'function') window.relashonCleanupV16Listeners(true);
+          if (typeof lockSystemNow === 'function') lockSystemNow(true);
+          return;
+        }
         var d = snap.data() || {};
         _myAdminReqStatus = d.adminRequestStatus || '';
         if (d.status !== 'approved') {
+          if (typeof window.relashonCleanupV16Listeners === 'function') window.relashonCleanupV16Listeners(true);
           if (typeof lockSystemNow === 'function') lockSystemNow(true);
           return;
         }

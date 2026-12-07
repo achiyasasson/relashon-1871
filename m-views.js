@@ -402,14 +402,16 @@
         ? `<div class="m-stack">${blocks.join('')}</div>`
         : `<div class="m-card m-empty"><div class="m-empty-ico">📋</div><strong>אין אירועים תואמים לסינון</strong></div>`;
     } else if (s.calView === 'embed') {
-      viewHtml = `
+      const cid = M.state.calendarId || '';
+      viewHtml = cid ? `
         <div class="m-card m-stack-sm">
           <div class="m-row-between">
             <strong>תצוגת Google Calendar חיה</strong>
-            <a class="m-btn m-btn-primary-soft m-btn-xs" href="https://calendar.google.com/calendar/u/0/r?cid=187brigade@gmail.com" target="_blank" rel="noopener">פתח ב-Google ↗</a>
+            <a class="m-btn m-btn-primary-soft m-btn-xs" href="https://calendar.google.com/calendar/u/0/r?cid=${encodeURIComponent(cid)}" target="_blank" rel="noopener noreferrer">פתח ב-Google ↗</a>
           </div>
-          <iframe src="https://calendar.google.com/calendar/embed?src=187brigade%40gmail.com&ctz=Asia%2FJerusalem&mode=AGENDA&hl=iw" style="width:100%;height:62dvh;border:0;border-radius:12px" loading="lazy"></iframe>
-        </div>`;
+          <iframe src="https://calendar.google.com/calendar/embed?src=${encodeURIComponent(cid)}&ctz=Asia%2FJerusalem&mode=AGENDA&hl=iw" style="width:100%;height:62dvh;border:0;border-radius:12px" loading="lazy"></iframe>
+        </div>` : `
+        <div class="m-card m-empty"><div class="m-empty-ico">📅</div><strong>טוען קישור ליומן החטיבתי...</strong>לחץ על כפתור הסנכרון למעלה.</div>`;
     }
 
     const personOpts = s.contacts.map(c => {
@@ -541,11 +543,11 @@
           </div>
           ${cat === 'birthday' ? `<button type="button" class="m-btn m-btn-primary m-btn-full m-ops-hide" id="mEvOpenBdayBallons" style="background:linear-gradient(135deg,#ec4899,#8b5cf6)">🎂🎈 פתח כרטיס יום הולדת עם בלונים</button>` : ''}
           ${ev.location ? `<div class="m-card m-card-tight"><strong>📍 מיקום:</strong> ${M.esc(ev.location)}</div>` : ''}
-          ${zoom ? `<a class="m-btn m-btn-primary m-btn-full" href="${M.esc(zoom)}" target="_blank" rel="noopener">🎥 הצטרף לפגישת Zoom</a>` : ''}
+          ${zoom ? `<a class="m-btn m-btn-primary m-btn-full" href="${M.esc(zoom)}" target="_blank" rel="noopener noreferrer">🎥 הצטרף לפגישת Zoom</a>` : ''}
           ${ev.description ? `<div class="m-card m-card-tight" style="white-space:pre-wrap;font-size:13.5px">${M.esc(ev.description)}</div>` : ''}
           <div class="m-row-wrap">
             <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mEvIcsBtn">📥 הורד .ICS</button>
-            <a class="m-btn m-btn-soft m-btn-sm" href="${M.esc(M.safeUrl(ev.htmlLink) || 'https://calendar.google.com/calendar/u/0/r?cid=187brigade@gmail.com')}" target="_blank" rel="noopener">📅 Google Cal</a>
+            <a class="m-btn m-btn-soft m-btn-sm" href="${M.esc(M.safeUrl(ev.htmlLink) || (M.state.calendarId ? 'https://calendar.google.com/calendar/u/0/r?cid=' + encodeURIComponent(M.state.calendarId) : 'https://calendar.google.com/calendar/u/0/r'))}" target="_blank" rel="noopener noreferrer">📅 Google Cal</a>
             ${isAdmin ? `<button type="button" class="m-btn m-btn-emerald-soft m-btn-sm" id="mEvWaBtn">💬 תזכורת WA</button>` : ''}
             ${!isAdmin ? `<button type="button" class="m-btn m-btn-amber-soft m-btn-sm" id="mEvReqRsvpBtn">📋 בקש שינוי סטטוס</button>` : ''}
             ${isAdmin ? `<button type="button" class="m-btn m-btn-danger-soft m-btn-sm" id="mEvDelBtn">🗑️ מחק</button>` : ''}
@@ -1592,11 +1594,11 @@
                   </div>
                   <div class="m-contact-actions">
                     ${c.phone ? `<a class="m-contact-act call" href="tel:${M.esc(M.normPhone(c.phone))}">📞 חייג</a>` : `<span class="m-contact-act" style="opacity:0.4">📞</span>`}
-                    ${c.phone ? `<a class="m-contact-act wa" href="${M.esc(M.waUrl(c.phone))}" target="_blank" rel="noopener">💬 WA</a>` : `<span class="m-contact-act" style="opacity:0.4">💬</span>`}
+                    ${c.phone ? `<a class="m-contact-act wa" href="${M.esc(M.waUrl(c.phone))}" target="_blank" rel="noopener noreferrer">💬 WA</a>` : `<span class="m-contact-act" style="opacity:0.4">💬</span>`}
                     ${c.email ? `<a class="m-contact-act" href="mailto:${M.esc(c.email)}">✉️ מייל</a>` : `<span class="m-contact-act" style="opacity:0.4">✉️</span>`}
                     <button type="button" class="m-contact-act" data-pb-copy="${idx}">📋 העתק</button>
                   </div>
-                  ${isAdmin && c.assistantPhone ? `<a class="m-btn m-btn-soft m-btn-xs m-btn-full" href="${M.esc(M.waUrl(c.assistantPhone, `שלום ${c.assistant || ''}, פונה מלשכת 187 לתיאום מול ${c.role || fullName}: `))}" target="_blank" rel="noopener">💬 תיאום מול ${M.esc(c.assistant || 'העוזרת')}</a>` : ''}
+                  ${isAdmin && c.assistantPhone ? `<a class="m-btn m-btn-soft m-btn-xs m-btn-full" href="${M.esc(M.waUrl(c.assistantPhone, `שלום ${c.assistant || ''}, פונה מלשכת 187 לתיאום מול ${c.role || fullName}: `))}" target="_blank" rel="noopener noreferrer">💬 תיאום מול ${M.esc(c.assistant || 'העוזרת')}</a>` : ''}
                 `}
               </article>`;
           }).join('') : `<div class="m-card m-empty"><div class="m-empty-ico">📒</div><strong>לא נמצאו אנשי קשר</strong></div>`}
@@ -1656,7 +1658,11 @@
       });
     });
     on('#mPbCsv', () => {
-      const escCsv = v => '"' + String(v || '').replace(/"/g, '""') + '"';
+      const escCsv = v => {
+        let s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
       const rows = [['תפקיד', 'שם פרטי', 'שם משפחה', 'טלפון', 'מייל', 'מייל צבאי', 'עוזר/ת'].map(escCsv).join(',')];
       filtered.forEach(c => {
         const red = !isAdmin && (c.redacted || M.isSeniorContact(c));

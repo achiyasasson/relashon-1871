@@ -1,0 +1,27 @@
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+*firebase-adminsdk*.json
+*service-account*.json
+credentials*.json
+
+# Apps Script / Clasp (NEVER commit to public repo)
+.clasp.json
+.clasprc.json
+
+# Security & Nightly Reports (NEVER publish in public GitHub Pages)
+security-reports/
+nightly-reports/
+
+# Backups, Archives & Logs
+*backup*.json
+*.bak
+*.log
+archive/
+
+# Dependencies & OS Artifacts
+node_modules/
+.DS_Store
+Thumbs.db

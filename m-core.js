@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.7.2';
-  const SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
+  const APP_VERSION = '18.8.0';
+  const CACHE_TTL_MS = 8 * 60 * 60 * 1000;
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyAJXZeDUJH4rmfzK4aWBa_TqPjwVrik36g',
@@ -50,6 +50,7 @@
       profiles: {},
       cloudUrl: '',
       viewerSyncUrl: '',
+      calendarId: '',
       operationalMode: false,
       contacts: [],
       events: [],
@@ -101,6 +102,29 @@
     const s = String(url).trim();
     if (/^https?:\/\//i.test(s)) return s;
     return '';
+  };
+
+  M.isTrustedAppsScriptUrl = function (url) {
+    if (typeof url !== 'string') return false;
+    const s = url.trim();
+    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,120}\/exec$/.test(s);
+  };
+
+  M.safeAvatarUrl = function (u) {
+    if (typeof u !== 'string') return '';
+    const s = u.trim();
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+    if (/^https:\/\/([a-z0-9-]+\.)?googleusercontent\.com\/[^"'<>\s]+$/i.test(s)) return s;
+    if (/^https:\/\/firebasestorage\.googleapis\.com\/[^"'<>\s]+$/i.test(s)) return s;
+    return '';
+  };
+
+  M.isBrigadeCalendarEmail = function (em) {
+    const low = M.normEmail(em);
+    if (!low) return false;
+    const cid = M.normEmail(M.state.calendarId);
+    if (cid && low === cid) return true;
+    return low.endsWith('@group.calendar.google.com');
   };
 
   M.normEmail = function (e) {
@@ -467,15 +491,16 @@
   };
 
   M.getPushBackendUrl = function () {
-    return M.state.role === 'admin'
+    const cand = M.state.role === 'admin'
       ? (M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '')
       : (M.state.viewerSyncUrl || M.state.cloudUrl || '');
+    return M.isTrustedAppsScriptUrl(cand) ? cand.trim() : '';
   };
 
   M.sendCloudPush = async function (payload) {
     try {
       const url = M.getPushBackendUrl();
-      if (!url || !auth.currentUser) return { status: 'error', error: 'שרת Push לא מחובר' };
+      if (!M.isTrustedAppsScriptUrl(url) || !auth.currentUser) return { status: 'error', error: 'שרת Push לא מחובר' };
       const idToken = await M.getIdToken();
       const res = await fetch(url, {
         method: 'POST',
@@ -484,14 +509,14 @@
       });
       return await res.json();
     } catch (e) {
-      return { status: 'error', error: (e && e.message) || 'שגיאת רשת' };
+      return { status: 'error', error: 'שגיאת רשת' };
     }
   };
 
   M.checkFcmServerStatus = async function () {
     try {
       const url = M.getPushBackendUrl();
-      if (!url || !auth.currentUser) return { configured: false };
+      if (!M.isTrustedAppsScriptUrl(url) || !auth.currentUser) return { configured: false };
       const idToken = await M.getIdToken();
       const res = await fetch(url, {
         method: 'POST',
@@ -657,18 +682,65 @@
     });
   };
 
+  M.scrubSeniorTextForViewer = function (raw, seniorEmails, seniorPhones) {
+    let out = String(raw || '');
+    if (!out) return '';
+    if (seniorEmails && seniorEmails.size) {
+      seniorEmails.forEach(em => {
+        if (!em) return;
+        const escRe = em.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(escRe, 'gi'), '[מוסתר]');
+      });
+    }
+    if (seniorPhones && seniorPhones.size) {
+      seniorPhones.forEach(digits => {
+        if (!digits || digits.length < 7) return;
+        const tail = digits.startsWith('972') ? digits.slice(3) : (digits.startsWith('0') ? digits.slice(1) : digits);
+        if (tail.length < 7) return;
+        const pattern = '(?:\\+?972|0)?[\\s\\-]*' + tail.split('').join('[\\s\\-]*');
+        out = out.replace(new RegExp(pattern, 'g'), '[מוסתר]');
+      });
+    }
+    return out;
+  };
+
   M.buildPublicViewerMirror = function () {
     const s = M.state;
     const seniorEmails = new Set();
+    const seniorPhones = new Set();
     s.contacts.forEach(c => {
       if (M.isSeniorContact(c)) {
         if (c.email) seniorEmails.add(M.normEmail(c.email));
         if (c.workEmail) seniorEmails.add(M.normEmail(c.workEmail));
+        [c.phone, c.whatsapp, c.assistantPhone].forEach(p => {
+          const d = String(p || '').replace(/[^0-9]/g, '');
+          if (d.length >= 7) seniorPhones.add(d);
+        });
       }
     });
     const overrides = s.rsvpOverrides || {};
+    const pubOverrides = {};
+    Object.keys(overrides).forEach(k => {
+      const kLow = String(k || '').toLowerCase();
+      let isSeniorKey = false;
+      seniorEmails.forEach(em => {
+        if (kLow === em || kLow.endsWith('_' + em)) isSeniorKey = true;
+      });
+      if (isSeniorKey) return;
+      const val = overrides[k];
+      if (val && typeof val === 'object' && !Array.isArray(val) && !('status' in val)) {
+        const cleanedNested = {};
+        Object.keys(val).forEach(subK => {
+          if (!seniorEmails.has(M.normEmail(subK))) cleanedNested[subK] = val[subK];
+        });
+        pubOverrides[k] = cleanedNested;
+      } else {
+        pubOverrides[k] = val;
+      }
+    });
     const pubContacts = s.contacts.map(M.redactContactForViewer);
     const pubEvents = s.events.map(ev => {
+      const isClosed = M.classifyEvent(ev) === 'closed';
       const atts = Array.isArray(ev.attendees)
         ? ev.attendees.map(a => {
             const em = M.normEmail(a.email);
@@ -686,17 +758,27 @@
             return a;
           })
         : [];
-      return Object.assign({}, ev, { attendees: atts });
+      return Object.assign({}, ev, {
+        summary: M.scrubSeniorTextForViewer(ev.summary || '', seniorEmails, seniorPhones),
+        description: isClosed ? '' : M.scrubSeniorTextForViewer(ev.description || '', seniorEmails, seniorPhones),
+        location: isClosed ? '' : M.scrubSeniorTextForViewer(ev.location || '', seniorEmails, seniorPhones),
+        attendees: atts
+      });
     });
-    return {
+    const mirror = {
       lastUpdated: new Date().toISOString(),
       brigade: 'חטיבת יהונתן 187',
-      viewerSyncUrl: s.cloudUrl || s.viewerSyncUrl || '',
       operationalMode: !!s.operationalMode,
       contacts: pubContacts,
       events: pubEvents,
-      rsvpOverrides: s.rsvpOverrides || {}
+      rsvpOverrides: pubOverrides
     };
+    if (s.isSuperAdmin) {
+      const syncCand = s.cloudUrl || s.viewerSyncUrl || '';
+      if (!syncCand || M.isTrustedAppsScriptUrl(syncCand)) mirror.viewerSyncUrl = syncCand;
+      if (s.calendarId) mirror.calendarId = s.calendarId;
+    }
+    return mirror;
   };
 
   M._dataVersion = 1;
@@ -776,7 +858,7 @@
     const overrides = M.state.rsvpOverrides || {};
     ev.attendees.forEach(a => {
       const em = M.normEmail(a.email);
-      if (em && em.includes('187brigade')) return;
+      if (em && M.isBrigadeCalendarEmail(em)) return;
       const contact = M.findContactForAttendee(a);
       const key = contact
         ? 'c:' + M.normEmail(contact.email || contact.workEmail || contact.role + '|' + contact.firstName)
@@ -1062,7 +1144,7 @@
         ev,
         s: new Date(ev.start).getTime(),
         e: new Date(ev.end).getTime(),
-        emails: new Set((ev.attendees || []).map(a => M.normEmail(a.email)).filter(em => em && !em.includes('187brigade'))),
+        emails: new Set((ev.attendees || []).map(a => M.normEmail(a.email)).filter(em => em && !M.isBrigadeCalendarEmail(em))),
         roles: (String(ev.summary || '').match(/סמח״ט|סמח"ט|מח״ט|מח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד/g) || []).map(r => r.replace('"', '״'))
       }))
       .filter(x => !isNaN(x.s) && !isNaN(x.e) && x.e > x.s)
@@ -1096,7 +1178,7 @@
       const d = new Date(iso);
       return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     };
-    const escIcs = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    const escIcs = s => String(s || '').replace(/\r/g, '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
@@ -1296,6 +1378,11 @@
       const d = JSON.parse(raw);
       const uid = auth.currentUser ? auth.currentUser.uid : '';
       if (!d || d.role !== M.state.role || (d.uid && uid && d.uid !== uid)) return false;
+      const savedMs = d.savedAt ? Date.parse(d.savedAt) : 0;
+      if (!savedMs || (Date.now() - savedMs) > CACHE_TTL_MS) {
+        try { localStorage.removeItem('relashon_m_cache_v17'); } catch (e) {}
+        return false;
+      }
       if (Array.isArray(d.contacts)) M.state.contacts = d.contacts.map(M.normalizeContact).filter(Boolean);
       if (Array.isArray(d.events)) M.state.events = d.events;
       if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
@@ -1332,9 +1419,9 @@
 
   M.postAppsScript = async function (action, payload) {
     const url = M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '';
-    if (!url) throw new Error('כתובת Apps Script לא מוגדרת');
+    if (!M.isTrustedAppsScriptUrl(url)) throw new Error('כתובת Apps Script לא תקינה או לא מוגדרת');
     const idToken = await M.getIdToken();
-    const res = await fetch(url, {
+    const res = await fetch(url.trim(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(Object.assign({ action, idToken }, payload || {}))
@@ -1352,8 +1439,8 @@
     const url = M.state.role === 'admin'
       ? (M.state.cloudUrl || localStorage.getItem('relashon_cloud_url') || '')
       : (M.state.viewerSyncUrl || '');
-    if (!url) {
-      if (manual) M.toast('כתובת סנכרון ענן לא מוגדרת');
+    if (!M.isTrustedAppsScriptUrl(url)) {
+      if (manual) M.toast('כתובת סנכרון ענן לא מוגדרת או לא מאומתת');
       return;
     }
 
@@ -1364,12 +1451,19 @@
     try {
       const idToken = await M.getIdToken();
       const action = M.state.role === 'admin' ? 'get_all' : 'get_viewer_bundle';
-      const sep = url.includes('?') ? '&' : '?';
-      const fullUrl = `${url}${sep}action=${action}&idToken=${encodeURIComponent(idToken)}${manual ? '&nocache=1' : ''}&_t=${Date.now()}`;
-      const res = await fetch(fullUrl);
+      const reqBody = { action, idToken };
+      if (manual && M.state.role === 'admin') reqBody.nocache = true;
+      const res = await fetch(url.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(reqBody)
+      });
       const data = await res.json();
       if (!data || data.status === 'error') throw new Error((data && data.error) || 'שגיאת סנכרון');
 
+      if (typeof data.calendarId === 'string' && data.calendarId.trim()) {
+        M.state.calendarId = data.calendarId.trim();
+      }
       if (Array.isArray(data.contacts) && data.contacts.length) {
         M.state.contacts = data.contacts.map(M.normalizeContact).filter(Boolean);
       }
@@ -1381,16 +1475,18 @@
       M.cacheLocally();
 
       if (M.state.role === 'admin') {
-        await M.saveBureauData({
+        const bureauUpdate = {
           contacts: M.state.contacts,
           events: M.state.events
-        });
+        };
+        if (M.state.isSuperAdmin && M.state.calendarId) bureauUpdate.calendarId = M.state.calendarId;
+        await M.saveBureauData(bureauUpdate);
       }
       M.renderCurrentView();
       if (manual) M.toast('הנתונים סונכרנו בהצלחה ✓');
     } catch (e) {
       console.error('Sync error:', e);
-      if (manual) M.toast('שגיאה בסנכרון: ' + (e.message || 'נסה שוב'));
+      if (manual) M.toast('שגיאה בסנכרון — נסה שוב בעוד רגע');
     } finally {
       M.syncing = false;
       if (icon) icon.classList.remove('m-spinning');
@@ -1434,11 +1530,12 @@
     M.unsubs.push(mainDocRef.onSnapshot(async snap => {
       if (!snap.exists) return;
       const d = snap.data() || {};
-      if (d.cloudUrl) {
-        M.state.cloudUrl = d.cloudUrl;
-        try { localStorage.setItem('relashon_cloud_url', d.cloudUrl); } catch (e) {}
+      if (d.cloudUrl && M.isTrustedAppsScriptUrl(d.cloudUrl)) {
+        M.state.cloudUrl = d.cloudUrl.trim();
+        try { localStorage.setItem('relashon_cloud_url', M.state.cloudUrl); } catch (e) {}
       }
-      if (d.viewerSyncUrl) M.state.viewerSyncUrl = d.viewerSyncUrl;
+      if (d.viewerSyncUrl && M.isTrustedAppsScriptUrl(d.viewerSyncUrl)) M.state.viewerSyncUrl = d.viewerSyncUrl.trim();
+      if (typeof d.calendarId === 'string' && d.calendarId.trim()) M.state.calendarId = d.calendarId.trim();
       if (Array.isArray(d.contacts)) M.state.contacts = d.contacts.map(M.normalizeContact).filter(Boolean);
       if (Array.isArray(d.events)) M.state.events = d.events;
       if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
@@ -1636,7 +1733,7 @@
       return;
     }
 
-    // 1. Check Admin via bureau_data/state_187
+    // 1. Check Admin via bureau_data/state_187 (online verification required; never elevate from localStorage offline)
     let isAdmin = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -1648,17 +1745,18 @@
           isAdmin = false;
           break;
         }
-        if (attempt === 2) {
-          // Offline fallback using verified cache
-          if (!navigator.onLine && localStorage.getItem('relashon_verified_uid') === user.uid) {
-            isAdmin = localStorage.getItem('relashon_verified_role') === 'admin';
-          }
-        }
       }
     }
 
     if (isAdmin) {
-      enterAppWithRole('admin', user);
+      let isSuper = false;
+      try {
+        await db.collection('access_requests').limit(1).get();
+        isSuper = true;
+      } catch (e) {
+        isSuper = false;
+      }
+      enterAppWithRole('admin', user, false, isSuper);
       return;
     }
 
@@ -1678,14 +1776,21 @@
       }
       const d = snap.data() || {};
       if (d.status === 'approved') {
-        enterAppWithRole('viewer', user);
+        enterAppWithRole('viewer', user, false, false);
       } else {
         showPendingScreen(email, d.status || 'pending');
       }
     } catch (e) {
-      if (!navigator.onLine && localStorage.getItem('relashon_verified_uid') === user.uid && localStorage.getItem('relashon_verified_role') === 'viewer') {
-        enterAppWithRole('viewer', user);
-        return;
+      if (!navigator.onLine && localStorage.getItem('relashon_verified_uid') === user.uid) {
+        try {
+          const cachedRaw = localStorage.getItem('relashon_m_cache_v17');
+          const cachedObj = cachedRaw ? JSON.parse(cachedRaw) : null;
+          const savedMs = cachedObj && cachedObj.savedAt ? Date.parse(cachedObj.savedAt) : 0;
+          if (savedMs && (Date.now() - savedMs) <= CACHE_TTL_MS && cachedObj.role === 'viewer') {
+            enterAppWithRole('viewer', user, false, false);
+            return;
+          }
+        } catch (err) {}
       }
       showAuthState('login', 'שגיאה בבדיקת ההרשאה. בדוק חיבור אינטרנט ונסה שוב.');
     }
@@ -1734,16 +1839,38 @@
 
   function startOwnAccessListener(email) {
     stopOwnAccessListener();
-    if (!email || email === SUPER_ADMIN_EMAIL) return;
+    if (!email || M.state.isSuperAdmin) return;
     _ownAccessUnsub = db.collection('access_requests').doc(email).onSnapshot(snap => {
-      if (!snap.exists) return;
+      const revokeLocalSession = (statusLbl) => {
+        try {
+          db.collection('push_tokens').doc(`${email}__${M.getDeviceId()}`).delete().catch(() => {});
+        } catch (e) {}
+        try {
+          ['relashon_m_cache_v17', 'relashon_verified_uid', 'relashon_verified_role', 'relashon_cloud_url', 'relashon_fcm_registered'].forEach(k => localStorage.removeItem(k));
+        } catch (e) {}
+        M.state.role = null;
+        M.state.isDelegatedAdmin = false;
+        M.state.myAdminRequestStatus = '';
+        M.state.contacts = [];
+        M.state.events = [];
+        M.state.tasks = [];
+        M.state.rsvpOverrides = {};
+        M.state.rsvpChangeRequests = [];
+        M.state.siteIdeas = [];
+        M.state.accessRequests = [];
+        M.state.profiles = {};
+        M.bumpDataVersion();
+        M.clearListeners();
+        showPendingScreen(email, statusLbl || 'rejected');
+      };
+      if (!snap.exists) {
+        revokeLocalSession('rejected');
+        return;
+      }
       const d = snap.data() || {};
       M.state.myAdminRequestStatus = d.adminRequestStatus || '';
       if (d.status !== 'approved') {
-        M.state.role = null;
-        M.state.isDelegatedAdmin = false;
-        M.clearListeners();
-        showPendingScreen(email, d.status || 'pending');
+        revokeLocalSession(d.status || 'pending');
         return;
       }
       const granted = d.adminGranted === true;
@@ -1810,9 +1937,9 @@
     });
   };
 
-  function enterAppWithRole(role, user, isModeSwitch) {
+  function enterAppWithRole(role, user, isModeSwitch, detectedSuperAdmin) {
     M.state.role = role;
-    M.state.isSuperAdmin = M.normEmail(user && user.email) === SUPER_ADMIN_EMAIL;
+    if (typeof detectedSuperAdmin === 'boolean') M.state.isSuperAdmin = detectedSuperAdmin;
     M.state.isDelegatedAdmin = !M.state.isSuperAdmin && role === 'admin';
     try {
       localStorage.setItem('relashon_verified_uid', user.uid);
@@ -1895,8 +2022,8 @@
     if (dName) dName.textContent = name;
     if (dRole) dRole.textContent = roleLbl;
     if (dAv) {
-      const av = M.state.myProfile && M.state.myProfile.avatarData;
-      if (av && (/^data:image\//.test(av) || /^https:\/\//.test(av))) {
+      const av = M.safeAvatarUrl(M.state.myProfile && M.state.myProfile.avatarData);
+      if (av) {
         dAv.innerHTML = `<img src="${M.esc(av)}" alt="" />`;
       } else {
         dAv.textContent = name.charAt(0).toUpperCase() || '👤';
@@ -2222,7 +2349,7 @@
         if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
           showAuthState('login', 'חלון Google נחסם באפליקציית מסך הבית — התחבר עם אימייל וסיסמה למטה (או לחץ "שכחתי / הגדר סיסמה").');
         } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-          showAuthState('login', 'שגיאה בכניסה עם Google: ' + (e.message || code));
+          showAuthState('login', 'שגיאה בכניסה עם Google. נסה שוב או התחבר עם אימייל וסיסמה.');
         }
       }
     });
@@ -2254,10 +2381,10 @@
       }
       try {
         await auth.sendPasswordResetEmail(email);
-        showAuthState('login', '', 'נשלח מייל להגדרת/איפוס סיסמה לכתובת ' + email);
       } catch (err) {
-        showAuthState('login', 'לא ניתן לשלוח מייל איפוס: ' + (err.message || 'בדוק כתובת'));
+        // Intentionally suppress user-enumeration errors
       }
+      showAuthState('login', '', 'אם הכתובת רשומה במערכת, נשלח אליה קישור להגדרת/איפוס סיסמה (בדוק גם בתיקיית הספאם).');
     });
 
     document.getElementById('mRecheckApprovalBtn').addEventListener('click', () => {

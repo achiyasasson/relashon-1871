@@ -9,7 +9,6 @@
 (function () {
   'use strict';
 
-  var SUPER_ADMIN_EMAIL = 'achiyasasson@gmail.com';
   var _lastMagicAt = 0;
   var _audioCtx = null;
   var _tapCount = 0;
