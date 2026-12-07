@@ -1,4 +1,4 @@
-const CACHE_NAME = 'relashon-187-v117';
+const CACHE_NAME = 'relashon-187-maint-v118';
 const ICON_URL = './icon-192.png';
 
 self.addEventListener('install', function () {
