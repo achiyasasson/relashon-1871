@@ -105,12 +105,16 @@
     if (typeof wf.proposedStartTime !== 'string') wf.proposedStartTime = '10:00';
     if (typeof wf.proposedEndTime !== 'string') wf.proposedEndTime = '11:00';
     if (typeof wf.location !== 'string') wf.location = '';
+    if (typeof wf.externalParticipants !== 'string') wf.externalParticipants = '';
+    if (typeof wf.agenda !== 'string') wf.agenda = '';
     if (!Array.isArray(wf.invitees)) wf.invitees = [];
     if (typeof wf.hasMoreInvitees !== 'boolean') wf.hasMoreInvitees = wf.invitees.length > 0;
     if (typeof wf.linkedEventId !== 'string') wf.linkedEventId = '';
     if (typeof wf.calendarAddedManual !== 'boolean') wf.calendarAddedManual = false;
     if (typeof wf.declineReason !== 'string') wf.declineReason = '';
     if (typeof wf.outcome !== 'string') wf.outcome = wf.stage === 'done' ? 'scheduled' : wf.stage === 'declined_closed' ? 'declined' : '';
+    if (typeof wf.googleTaskId !== 'string') wf.googleTaskId = '';
+    if (typeof wf.geminiUpdatedAt !== 'string') wf.geminiUpdatedAt = '';
     if (!Array.isArray(wf.history)) wf.history = [];
     tk.kind = 'schedule_invite';
     return wf;
@@ -190,12 +194,16 @@
         proposedStartTime: startT,
         proposedEndTime: endT,
         location: _norm(f.location),
+        externalParticipants: _norm(f.externalParticipants),
+        agenda: _norm(f.agenda),
         invitees: invitees,
         hasMoreInvitees: invitees.length > 0,
         linkedEventId: _norm(f.linkedEventId),
         calendarAddedManual: false,
         declineReason: '',
         outcome: '',
+        googleTaskId: _norm(f.googleTaskId),
+        geminiUpdatedAt: _norm(f.geminiUpdatedAt),
         history: [
           {
             ts: nowIso,
@@ -328,29 +336,80 @@
     });
   }
 
+  // Dynamic Brigade 187 Skill Rules (matched strictly by Phonebook role — ZERO hardcoded names/emails)
+  function isKamsachitOfficer(wf, contacts) {
+    if (!wf) return false;
+    var off = _norm(wf.targetOfficer);
+    if (/קמש["״']?חית/.test(off)) return true;
+    var m = findContactMatch(contacts, off);
+    return !!(m && /קמש["״']?חית/.test(String(m.role || '')));
+  }
+
+  function findKamsachitDeputy(contacts) {
+    if (!Array.isArray(contacts)) return null;
+    return contacts.find(function (c) {
+      return /ע\.?\s*קמש["״']?ח/.test(String(c.role || ''));
+    }) || null;
+  }
+
+  function isMagad72Officer(wf, contacts) {
+    if (!wf) return false;
+    var off = _norm(wf.targetOfficer);
+    if (/מג["״']?ד\s*72/.test(off)) return true;
+    var m = findContactMatch(contacts, off);
+    return !!(m && /מג["״']?ד\s*72/.test(String(m.role || '')));
+  }
+
+  function findShalisha72(contacts) {
+    if (!Array.isArray(contacts)) return null;
+    return contacts.find(function (c) {
+      return /שליש[הת]\s*72/.test(String(c.role || ''));
+    }) || null;
+  }
+
   function buildWhatsAppMessage(kind, tk, extra) {
     var wf = ensureWorkflow(tk);
+    var hoursStr = (wf.proposedStartTime || '10:00') + (wf.proposedEndTime ? ('–' + wf.proposedEndTime) : '');
     var dtLine = wf.proposedDate
-      ? ('📅 תאריך: ' + formatDateHe(wf.proposedDate) + ' | ⏰ ' + (wf.proposedStartTime || '10:00') + (wf.proposedEndTime ? '–' + wf.proposedEndTime : ''))
-      : '📅 מועד: טרם נקבע';
-    var locLine = wf.location ? ('📍 מיקום: ' + wf.location) : '';
+      ? ('📅 תאריך: ' + formatDateHe(wf.proposedDate) + '\n⏰ שעה: ' + hoursStr)
+      : ('📅 תאריך: טרם נקבע\n⏰ שעה: ' + hoursStr);
+    var dtCompact = (wf.proposedDate ? formatDateHe(wf.proposedDate) : 'טרם נקבע') + ' בשעה ' + hoursStr + (wf.location ? (' | ' + wf.location) : '');
+    var locLine = wf.location ? ('📍 מיקום/לינק: ' + wf.location) : '';
     var srcLine = wf.source ? ('📌 גורם מזמן: ' + wf.source) : '';
+    var agendaText = wf.agenda || tk.notes || '';
     var lines = [];
 
     if (kind === 'check_availability') {
-      var greet = wf.assistantName ? ('שלום ' + wf.assistantName + ' 👋') : ('שלום ' + (wf.targetOfficer || '') + ' 👋');
+      // Exact Step A wording from brigade-external-schedule skill
+      var greet = wf.assistantName ? ('היי ' + wf.assistantName + ',') : ('היי ' + (wf.targetOfficer || '') + ',');
       lines.push(greet);
-      lines.push('התקבל זימון חדש לבדיקת התאמה בלו״ז' + (wf.targetOfficer ? (' עבור *' + wf.targetOfficer + '*') : '') + ':');
-      lines.push('📋 *' + (tk.title || '') + '*');
+      lines.push('התקבל זימון עבור ' + (wf.targetOfficer || 'הבכיר') + ' לגבי: ' + (tk.title || '') + '.');
       lines.push(dtLine);
       if (locLine) lines.push(locLine);
-      if (srcLine) lines.push(srcLine);
-      if (wf.invitees && wf.invitees.length) {
-        lines.push('👥 מוזמנים נוספים: ' + wf.invitees.map(function (x) { return x.role || x.name || x.email; }).join(', '));
-      }
-      lines.push('');
-      lines.push('האם המועד מסתדר ואפשר לאשר ולהכניס ליומן?');
-      lines.push('— לשכת חטיבה 187 🫡');
+      if (wf.externalParticipants) lines.push('👥 משתתפים בולטים מקרב גורמי החוץ: ' + wf.externalParticipants);
+      else if (wf.source) lines.push('👥 גורם מזמן / חוץ: ' + wf.source);
+      lines.push('האם מאושר ומסתדר בלוז כדי שאאשר מולם?');
+    } else if (kind === 'exec_post_schedule') {
+      // Exact Step C wording (WITHOUT asking for attendance status!)
+      lines.push('אהלן,');
+      lines.push('שולח לך זימון ל' + (tk.title || ''));
+      if (agendaText) lines.push(agendaText);
+      lines.push('נקבע ל: ' + dtCompact);
+    } else if (kind === 'shalisha72_post_schedule') {
+      // Exact Step C special rule for מג"ד 72 -> שלישה 72
+      var shFirst = (extra && extra.shalishaFirstName) ? (' ' + extra.shalishaFirstName) : '';
+      lines.push('אהלן' + shFirst + ',');
+      lines.push('שולח לך לעדכון זימון חיצוני עבור מג"ד 72 ל' + (tk.title || ''));
+      if (agendaText) lines.push(agendaText);
+      lines.push('נקבע ל: ' + dtCompact);
+    } else if (kind === 'gemini_continue_prompt') {
+      var stMeta = getStageMeta(wf.stage);
+      lines.push('עדכון מאתר רל״שון 187 לזימון "' + (tk.title || '') + '":');
+      lines.push('• בכיר: ' + (wf.targetOfficer || '—') + (wf.round > 1 ? (' (סבב ' + wf.round + ')') : ''));
+      lines.push('• מועד: ' + dtCompact);
+      if (agendaText) lines.push('• אג\'נדה: ' + agendaText);
+      lines.push('• שלב נוכחי באתר: ' + stMeta.title + ' (' + wf.stage + ')');
+      lines.push('תעדכן את המשימה ברשימת "לוז חדש" ב-Google Tasks ותפיק את הפלט הנדרש לשלב זה לפי הסקיל.');
     } else if (kind === 'reschedule') {
       lines.push('שלום 👋');
       lines.push('בהמשך לזימון *' + (tk.title || '') + '* (' + (wf.proposedDate ? formatDateShort(wf.proposedDate) + ' ' + wf.proposedStartTime : '') + ') עבור ' + (wf.targetOfficer || 'המפקד') + ':');
@@ -418,6 +477,10 @@
     findContactMatch: findContactMatch,
     findLinkedEvent: findLinkedEvent,
     findTasksForEvent: findTasksForEvent,
+    isKamsachitOfficer: isKamsachitOfficer,
+    findKamsachitDeputy: findKamsachitDeputy,
+    isMagad72Officer: isMagad72Officer,
+    findShalisha72: findShalisha72,
     buildWhatsAppMessage: buildWhatsAppMessage,
     formatDateHe: formatDateHe,
     formatDateShort: formatDateShort,
@@ -474,14 +537,75 @@
     return arr.find(function (t) { return t && String(t.id) === String(taskId); }) || null;
   }
 
-  function _saveAndRefreshAll() {
+  function _saveAndRefreshAll(changedTask) {
     var arr = _getTasksArr();
     if (typeof saveTasks === 'function') saveTasks(arr);
     if (typeof window.renderTasks === 'function') window.renderTasks();
     if (typeof updateDashboardStats === 'function') updateDashboardStats();
     if (typeof updateTaskTabStats === 'function') updateTaskTabStats();
     _injectRsvpLinkedBanner();
+    if (changedTask && isScheduleTask(changedTask)) {
+      _pushTaskToGeminiBg(changedTask);
+    }
   }
+
+  function _pushTaskToGeminiBg(tk) {
+    if (window.currentUserRole === 'viewer' || !tk || !tk.workflow) return;
+    var cloudUrl = typeof getCloudUrl === 'function' ? getCloudUrl() : '';
+    if (!cloudUrl) return;
+    fetch(cloudUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'push_schedule_task_to_gemini', task: tk })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res && res.status === 'success' && res.googleTaskId) {
+        var live = _findTaskById(tk.id);
+        if (live && live.workflow && live.workflow.googleTaskId !== res.googleTaskId) {
+          live.workflow.googleTaskId = res.googleTaskId;
+          live.workflow.geminiUpdatedAt = res.geminiUpdatedAt || new Date().toISOString();
+          if (typeof saveTasks === 'function') saveTasks(_getTasksArr());
+        }
+      }
+    }).catch(function () {});
+  }
+
+  window.swSyncWithGeminiNow = function () {
+    if (window.currentUserRole === 'viewer') return;
+    var cloudUrl = typeof getCloudUrl === 'function' ? getCloudUrl() : '';
+    if (!cloudUrl) { _toast('כתובת הענן (Apps Script) אינה מוגדרת', 'warning'); return; }
+    var btn = document.getElementById('swBtnSyncGemini');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ מסנכרן עם ג׳מיני...'; }
+    fetch(cloudUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'sync_gemini_tasks' })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (btn) { btn.disabled = false; btn.textContent = '✨ סנכרן עם ג׳מיני'; }
+      if (!res) { _toast('לא התקבלה תשובה מסנכרון ג׳מיני', 'warning'); return; }
+      if (res.status === 'needs_auth') {
+        _toast('⚙️ להפעלה חד-פעמית: הרץ setupGeminiTasksSync בעורך Apps Script ואשר גישה ל-Google Tasks', 'warning');
+        return;
+      }
+      if (res.status !== 'success') {
+        _toast('שגיאה בסנכרון מול ג׳מיני', 'error');
+        return;
+      }
+      if (Array.isArray(res.tasks)) {
+        if (typeof saveTasks === 'function') saveTasks(res.tasks);
+        if (typeof window.renderTasks === 'function') window.renderTasks();
+        if (typeof updateDashboardStats === 'function') updateDashboardStats();
+      }
+      var imp = res.imported || 0, upd = res.updatedFromGemini || 0, push = res.pushedToGemini || 0;
+      if (imp + upd + push > 0) {
+        _toast('✨ סונכרן עם ג׳מיני! נקלטו ' + imp + ', עודכנו ' + upd + ', נשלחו ' + push);
+      } else {
+        _toast('✨ הכל מסונכרן עם ג׳מיני (Google Tasks: לוז חדש) ✓');
+      }
+    }).catch(function () {
+      if (btn) { btn.disabled = false; btn.textContent = '✨ סנכרן עם ג׳מיני'; }
+      _toast('שגיאת תקשורת בסנכרון עם ג׳מיני', 'error');
+    });
+  };
 
   function _getLiveRsvpSummary(tk) {
     var ev = findLinkedEvent(tk, _getEventsArr());
@@ -663,6 +787,17 @@
             '<input id="swInExtraInvitees" type="text" maxlength="250" value="' + _esc(customInvitees.join(', ')) + '" placeholder="מוזמנים נוספים בטקסט חופשי / אימייל (מופרד בפסיק)" class="mt-2 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">' +
           '</div>' +
 
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+            '<div>' +
+              '<label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">👥 משתתפים בולטים מקרב גורמי החוץ</label>' +
+              '<input id="swInExternalParticipants" type="text" maxlength="200" value="' + _esc(wf ? wf.externalParticipants : '') + '" placeholder="רשימה מקוצרת של גורמי חוץ (להודעת העוזרת)" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">' +
+            '</div>' +
+            '<div>' +
+              '<label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">📋 אג׳נדה / תקציר הפגישה</label>' +
+              '<input id="swInAgenda" type="text" maxlength="400" value="' + _esc(wf ? wf.agenda : '') + '" placeholder="פרטי הדיון והאג׳נדה (לזימון ולהודעה לבכיר)" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">' +
+            '</div>' +
+          '</div>' +
+
           '<div>' +
             '<label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">📝 הערות / דגשים</label>' +
             '<textarea id="swInNotes" rows="2" maxlength="1000" placeholder="פרטים נוספים, הכנות נדרשות..." class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">' + _esc(existing ? (existing.notes || '') : '') + '</textarea>' +
@@ -747,6 +882,8 @@
     var eTime = _norm((document.getElementById('swInEndTime') || {}).value) || '11:00';
     var location = _norm((document.getElementById('swInLocation') || {}).value);
     var source = _norm((document.getElementById('swInSource') || {}).value);
+    var externalParticipants = _norm((document.getElementById('swInExternalParticipants') || {}).value);
+    var agenda = _norm((document.getElementById('swInAgenda') || {}).value);
     var notes = _norm((document.getElementById('swInNotes') || {}).value);
 
     var contactsList = _getContactsArr();
@@ -788,6 +925,7 @@
 
     var arr = _getTasksArr();
     var targetId = null;
+    var savedTask = null;
 
     if (_editingTaskId) {
       var ex = _findTaskById(_editingTaskId);
@@ -807,9 +945,12 @@
         wf.proposedEndTime = eTime;
         wf.location = location;
         wf.source = source;
+        wf.externalParticipants = externalParticipants;
+        wf.agenda = agenda;
         wf.invitees = invitees;
         wf.hasMoreInvitees = invitees.length > 0;
         targetId = ex.id;
+        savedTask = ex;
         _toast('פרטי הזימון עודכנו בהצלחה! ✓');
       }
     } else {
@@ -828,15 +969,18 @@
         proposedStartTime: sTime,
         proposedEndTime: eTime,
         location: location,
+        externalParticipants: externalParticipants,
+        agenda: agenda,
         invitees: invitees
       });
       arr.unshift(created);
       targetId = created.id;
+      savedTask = created;
       _toast('📅 משימת לו״ז חדש נפתחה — ממשיך לשלבי הטיפול!');
     }
 
     window.closeNewScheduleTaskModal();
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(savedTask);
     if (targetId) {
       window.openScheduleWorkflowModal(targetId);
     }
@@ -1081,6 +1225,8 @@
     // 4. ADD TO CALENDAR
     if (st === 'add_to_calendar') {
       var linkedEv = findLinkedEvent(tk, eventsList);
+      var kamsachitAuto = isKamsachitOfficer(wf, contactsList);
+      var kamsachitDeputy = kamsachitAuto ? findKamsachitDeputy(contactsList) : null;
       var upcomingEvs = eventsList
         .filter(function (e) { return e && e.id && e.summary; })
         .slice()
@@ -1098,10 +1244,13 @@
           '<div class="flex items-center gap-2">' +
             '<span class="text-xl">📅</span>' +
             '<div>' +
-              '<h4 class="font-black text-sm text-violet-900 dark:text-violet-100">שלב 4: הכנסה ליומן החטיבתי</h4>' +
-              '<p class="text-xs text-violet-700 dark:text-violet-300">האירוע יוכנס ישירות ליומן + Google Calendar ויתחבר אוטומטית לעמודת "אישורי הגעה"!</p>' +
+              '<h4 class="font-black text-sm text-violet-900 dark:text-violet-100">שלב 4: הכנסה ליומן החטיבתי (187 — ללא Google Meet אוטומטי)</h4>' +
+              '<p class="text-xs text-violet-700 dark:text-violet-300">האירוע יוכנס ישירות ליומן החטיבתי + Google Calendar ויתחבר אוטומטית לעמודת "אישורי הגעה"!</p>' +
             '</div>' +
           '</div>' +
+          (kamsachitAuto
+            ? '<div class="p-2.5 rounded-xl bg-indigo-100/80 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-800 text-[11px] font-bold text-indigo-900 dark:text-indigo-200">✨ כלל קמש״חית פעיל: ' + _esc(kamsachitDeputy ? (((kamsachitDeputy.firstName || '') + ' ' + (kamsachitDeputy.lastName || '')).trim() + ' (' + (kamsachitDeputy.role || 'ע.קמש״ח') + ')') : 'ע.קמש״ח') + ' תצורף אוטומטית כמשתתפת בזימון!</div>'
+            : '') +
           (linkedEv
             ? '<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 flex items-center justify-between gap-2">' +
                 '<div class="text-xs font-bold text-emerald-900 dark:text-emerald-200">✓ מקושר כבר לאירוע ביומן: <strong>' + _esc(linkedEv.summary) + '</strong></div>' +
@@ -1130,18 +1279,24 @@
     if (st === 'send_invites') {
       var rsvpStat = _getLiveRsvpSummary(tk);
       var totalCount = rsvpStat ? rsvpStat.total : (wf.invitees || []).length;
+      var isM72 = isMagad72Officer(wf, contactsList);
+      var shalisha72 = isM72 ? findShalisha72(contactsList) : null;
       return '<div class="space-y-4">' +
         '<div class="p-4 rounded-2xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/70 space-y-3">' +
           '<div class="flex items-center gap-2">' +
             '<span class="text-xl">✉️</span>' +
             '<div>' +
-              '<h4 class="font-black text-sm text-blue-900 dark:text-blue-100">שלב 5: שליחת הזימון למוזמנים</h4>' +
-              '<p class="text-xs text-blue-700 dark:text-blue-300">שלח את פרטי הדיון המאושרים ביומן / ב-WhatsApp למוזמנים (' + totalCount + ' מוזמנים).</p>' +
+              '<h4 class="font-black text-sm text-blue-900 dark:text-blue-100">שלב 5: שליחת הודעת עדכון לבכיר ולמוזמנים</h4>' +
+              '<p class="text-xs text-blue-700 dark:text-blue-300">נוסח עדכון ישיר לבכיר (ללא שאלת סטטוס הגעה, לפי הסקיל)' + (isM72 ? ' + הודעה ייעודית לשלישה 72!' : '') + ' (' + totalCount + ' מוזמנים).</p>' +
             '</div>' +
           '</div>' +
           '<div class="flex flex-wrap gap-2">' +
-            '<button type="button" onclick="swSendWa(\'invite_dispatch\',\'group\')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer">💬 שלח פרטי זימון ב-WhatsApp</button>' +
-            '<button type="button" onclick="swCopyWa(\'invite_dispatch\')" class="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs cursor-pointer">📋 העתק נוסח זימון</button>' +
+            '<button type="button" onclick="swSendWa(\'exec_post_schedule\',\'officer\')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer">💬 שלח עדכון ל' + _esc(wf.targetOfficer || 'בכיר') + ' (ללא שאלת הגעה)</button>' +
+            (isM72
+              ? '<button type="button" onclick="swSendShalisha72Wa()" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-black text-xs shadow-sm cursor-pointer">💬 עדכן שלישה 72' + (shalisha72 && shalisha72.firstName ? (' (' + _esc(shalisha72.firstName) + ')') : '') + '</button>'
+              : '') +
+            '<button type="button" onclick="swSendWa(\'invite_dispatch\',\'group\')" class="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 font-bold text-xs cursor-pointer">👥 שלח למוזמנים נוספים</button>' +
+            '<button type="button" onclick="swCopyWa(\'exec_post_schedule\')" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs cursor-pointer">📋 העתק נוסח</button>' +
           '</div>' +
         '</div>' +
 
@@ -1338,11 +1493,13 @@
           (tk.notes ? '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300"><strong>📝 הערות:</strong> ' + _esc(tk.notes) + '</div>' : '') +
         '</div>' +
 
-        // Footer (Undo + History)
+        // Footer (Undo + Gemini Copy + History)
         '<div class="px-5 py-3 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">' +
           '<div class="flex items-center justify-between gap-2 flex-wrap">' +
-            '<div class="flex items-center gap-2">' +
+            '<div class="flex items-center gap-2 flex-wrap">' +
               (canUndo(tk) ? '<button type="button" onclick="swUndoStep()" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs cursor-pointer">↩️ חזור שלב אחורה</button>' : '<span class="text-[11px] text-slate-400">שלב ראשון במסלול</span>') +
+              '<button type="button" onclick="swCopyWa(\'gemini_continue_prompt\')" class="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 font-bold text-xs cursor-pointer" title="העתק עדכון מובנה להמשך טיפול בג׳מיני">✨ העתק עדכון לג׳מיני</button>' +
+              (wf.googleTaskId ? '<span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">✓ מסונכרן עם ג׳מיני</span>' : '') +
             '</div>' +
             '<button type="button" onclick="closeScheduleWorkflowModal()" class="px-4 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer">סגור</button>' +
           '</div>' +
@@ -1376,7 +1533,7 @@
     if (!tk) return;
     var opts = Object.assign({ label: label }, extraOpts || {});
     transitionStage(tk, toStage, opts);
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     if (toStage === 'done' && typeof _playPencilScratchSound === 'function') _playPencilScratchSound();
     window.openScheduleWorkflowModal(tk.id);
     _toast(label || 'השלב עודכן!');
@@ -1387,7 +1544,7 @@
     var tk = _findTaskById(_activeModalTaskId);
     if (!tk) return;
     if (undoLastTransition(tk)) {
-      _saveAndRefreshAll();
+      _saveAndRefreshAll(tk);
       window.openScheduleWorkflowModal(tk.id);
       _toast('↩️ הוחזר שלב אחד אחורה');
     }
@@ -1400,7 +1557,7 @@
     var wf = ensureWorkflow(tk);
     var backTo = wf.stage === 'declined_closed' ? 'cannot_move_consult' : (wf.linkedEventId ? 'rsvp_followup' : 'sent_for_approval');
     transitionStage(tk, backTo, { label: '↩️ המשימה נפתחה מחדש לטיפול' });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     window.openScheduleWorkflowModal(tk.id);
   };
 
@@ -1422,7 +1579,7 @@
       label: '✅ הצלחנו להזיז מועד! עובר להכנסה ליומן',
       note: 'הוזז מ-' + oldStr + ' ל-' + newStr
     });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     window.openScheduleWorkflowModal(tk.id);
     _toast('📅 המועד עודכן ל-' + newStr + ' — ממשיכים להכנסה ליומן!');
   };
@@ -1465,7 +1622,7 @@
       label: '🔁 הזימון הועבר אל ' + newOff + ' — חוזר לשלב השליחה לעוזר (סבב ' + ((wf.round || 1) + 1) + ')',
       note: 'הועבר מ-' + prevOff + ' אל ' + newOff
     });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     window.openScheduleWorkflowModal(tk.id);
     _toast('🔁 הזימון הועבר אל ' + newOff + ' — מתחילים סבב ' + wf.round + '!');
   };
@@ -1487,7 +1644,7 @@
       label: '🚫 עודכן שלא יכולים להגיע — המשימה נסגרה',
       note: reason
     });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     window.openScheduleWorkflowModal(tk.id);
     _toast('המשימה נסגרה (עודכן שלא יכולים)');
   };
@@ -1526,6 +1683,13 @@
       if (offC && offC.email) pushAtt(offC.email, offC.role || ((offC.firstName || '') + ' ' + (offC.lastName || '')).trim());
       else pushAtt('', wf.targetOfficer);
     }
+    // Special Skill Rule: קמש"חית -> always also include ע.קמש"ח from live Phonebook!
+    if (isKamsachitOfficer(wf, _getContactsArr())) {
+      var depC = findKamsachitDeputy(_getContactsArr());
+      if (depC) {
+        pushAtt(depC.email || '', depC.role || ((depC.firstName || '') + ' ' + (depC.lastName || '')).trim());
+      }
+    }
     (wf.invitees || []).forEach(function (inv) {
       if (inv.email) pushAtt(inv.email, inv.role || inv.name);
       else {
@@ -1546,7 +1710,7 @@
       end: endIso,
       allDay: false,
       location: wf.location || '',
-      description: [wf.source ? ('גורם מזמן: ' + wf.source) : '', wf.targetOfficer ? ('בכיר מוביל: ' + wf.targetOfficer) : '', tk.notes || ''].filter(Boolean).join('\n'),
+      description: [wf.agenda || '', wf.source ? ('גורם מזמן: ' + wf.source) : '', wf.externalParticipants ? ('גורמי חוץ: ' + wf.externalParticipants) : '', wf.targetOfficer ? ('בכיר מוביל: ' + wf.targetOfficer) : '', tk.notes || ''].filter(Boolean).join('\n'),
       category: 'meeting',
       attendees: attendees,
       htmlLink: typeof getBrigadeCalendarUrl === 'function' ? getBrigadeCalendarUrl() : ''
@@ -1602,7 +1766,7 @@
       label: '📅 האירוע הוכנס ליומן החטיבתי וקושר לאישורי הגעה',
       note: formatDateShort(pDate) + ' ' + sTime + ' (' + Math.max(0, attendees.length - (window.__brigadeCalendarId ? 1 : 0)) + ' מוזמנים)'
     });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     if (typeof renderRsvpDashboard === 'function') renderRsvpDashboard();
     window.openScheduleWorkflowModal(tk.id);
     _toast('📅 האירוע נוסף ליומן וקושר לאישורי ההגעה!');
@@ -1636,7 +1800,7 @@
         snapshot: null
       });
     }
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     window.openScheduleWorkflowModal(tk.id);
     _toast('🔗 קושר לאירוע "' + (ev.summary || '') + '"!');
   };
@@ -1702,6 +1866,15 @@
     var tk = _findTaskById(_activeModalTaskId);
     if (!tk) return;
     _copyTxt(buildWhatsAppMessage(kind, tk), 'הנוסח הועתק ללוח! 📋');
+  };
+
+  window.swSendShalisha72Wa = function () {
+    var tk = _findTaskById(_activeModalTaskId);
+    if (!tk) return;
+    var sh = findShalisha72(_getContactsArr());
+    var phone = sh && sh.phone ? sh.phone : '';
+    var first = sh && sh.firstName ? sh.firstName : '';
+    _openWa(phone, buildWhatsAppMessage('shalisha72_post_schedule', tk, { shalishaFirstName: first }));
   };
 
   window.swDeleteCurrentTask = function () {
@@ -1822,7 +1995,10 @@
             '<h3 class="font-black text-base text-indigo-950 dark:text-indigo-100 flex items-center gap-2"><span>📅</span><span>עמודת מעקב לו״ז חדש וזימונים</span></h3>' +
             '<p class="text-xs text-slate-600 dark:text-slate-300">קבלת זימון ← שליחה לעוזר ומוזמנים ← אישור / הזזה / פנייה לבכיר והעברה ← הכנסה ליומן ← שליחה ← בירור סטטוס מול אישורי הגעה</p>' +
           '</div>' +
-          '<button type="button" onclick="openNewScheduleTaskModal()" class="shrink-0 px-4 py-2.5 rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:opacity-95 text-white font-black text-xs shadow-lg shadow-indigo-600/25 cursor-pointer flex items-center justify-center gap-1.5">➕ הכנס משימת לו״ז חדש</button>' +
+          '<div class="flex flex-wrap items-center gap-2 shrink-0">' +
+            '<button type="button" id="swBtnSyncGemini" onclick="swSyncWithGeminiNow()" class="px-3.5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 font-black text-xs shadow-sm cursor-pointer flex items-center gap-1.5">✨ סנכרן עם ג׳מיני</button>' +
+            '<button type="button" onclick="openNewScheduleTaskModal()" class="px-4 py-2.5 rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:opacity-95 text-white font-black text-xs shadow-lg shadow-indigo-600/25 cursor-pointer flex items-center justify-center gap-1.5">➕ הכנס משימת לו״ז חדש</button>' +
+          '</div>' +
         '</div>' +
 
         // Stage KPI / Filter Pills
@@ -1952,7 +2128,7 @@
     var tk = _findTaskById(taskId);
     if (!tk) return;
     transitionStage(tk, 'done', { label: '✅ הושלם ישירות מעמודת אישורי ההגעה' });
-    _saveAndRefreshAll();
+    _saveAndRefreshAll(tk);
     if (typeof _playPencilScratchSound === 'function') _playPencilScratchSound();
     _toast('✅ משימת הלו״ז סומנה כהושלמה!');
   };
@@ -2153,6 +2329,44 @@
         window.closeScheduleWorkflowModal();
       }
     });
+
+    // 6. Optional Deep-Link (?new_schedule=1&title=...&officer=...&date=...&start=...&end=...&loc=...&source=...&ext=...&agenda=...)
+    try {
+      var sp = new URLSearchParams(window.location.search || '');
+      if (sp.get('new_schedule')) {
+        var waitAuth = setInterval(function () {
+          if (window.currentUserRole !== 'admin') return;
+          clearInterval(waitAuth);
+          if (typeof switchTab === 'function') switchTab('tasks');
+          if (typeof setTaskViewMode === 'function') setTaskViewMode('schedule');
+          window.openNewScheduleTaskModal();
+          setTimeout(function () {
+            var setV = function (id, k) { var el = document.getElementById(id); var v = sp.get(k); if (el && v) el.value = v; };
+            setV('swInTitle', 'title');
+            setV('swInOfficerText', 'officer');
+            setV('swInDate', 'date');
+            setV('swInStartTime', 'start');
+            setV('swInEndTime', 'end');
+            setV('swInLocation', 'loc');
+            setV('swInSource', 'source');
+            setV('swInExternalParticipants', 'ext');
+            setV('swInAgenda', 'agenda');
+            var off = sp.get('officer');
+            if (off) {
+              var m = findContactMatch(_getContactsArr(), off);
+              if (m) {
+                var an = document.getElementById('swInAssistantName');
+                var ap = document.getElementById('swInAssistantPhone');
+                if (an && m.assistant) an.value = m.assistant;
+                if (ap && (m.assistantPhone || m.phone)) ap.value = m.assistantPhone || m.phone;
+              }
+            }
+            try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+          }, 120);
+        }, 500);
+        setTimeout(function () { clearInterval(waitAuth); }, 25000);
+      }
+    } catch (e) {}
   }
 
   if (document.readyState === 'loading') {

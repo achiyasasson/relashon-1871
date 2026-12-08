@@ -2014,6 +2014,7 @@
 
         <div class="m-pills">
           <button type="button" class="m-pill" id="mTkAddSwBtn">📅 + לו״ז חדש</button>
+          <button type="button" class="m-pill" id="mTkGeminiSyncBtn">✨ סנכרן ג׳מיני</button>
           <button type="button" class="m-pill" id="mTkBriefBtn">☀️ תדריך בוקר 08:00</button>
           <button type="button" class="m-pill" id="mTkCopyWaBtn">💬 העתק ל-WA</button>
           <button type="button" class="m-pill" id="mTkCleanOldBtn">🧹 נקה ישנות</button>
@@ -2095,6 +2096,26 @@
     const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
     on('#mTkFabAdd', () => s.taskView === 'schedule' && M.openNewScheduleSheet ? M.openNewScheduleSheet(null) : M.openTaskEditSheet(null));
     on('#mTkAddSwBtn', () => M.openNewScheduleSheet && M.openNewScheduleSheet(null));
+    on('#mTkGeminiSyncBtn', async () => {
+      if (M.state.role !== 'admin') return;
+      M.toast('⏳ מסנכרן עם ג׳מיני...');
+      try {
+        const res = await M.postAppsScript('sync_gemini_tasks', {});
+        if (res && res.status === 'needs_auth') {
+          M.toast('⚙️ הרץ פעם אחת setupGeminiTasksSync ב-Apps Script ואשר Google Tasks');
+          return;
+        }
+        if (res && res.status === 'success') {
+          if (Array.isArray(res.tasks)) {
+            M.state.tasks = res.tasks;
+            await M.saveBureauData({ tasks: M.state.tasks });
+            M.renderCurrentView();
+          }
+          const tot = (res.imported || 0) + (res.updatedFromGemini || 0) + (res.pushedToGemini || 0);
+          M.toast(tot > 0 ? `✨ סונכרן! נקלטו ${res.imported || 0}, עודכנו ${res.updatedFromGemini || 0}, נשלחו ${res.pushedToGemini || 0}` : '✨ הכל מסונכרן עם ג׳מיני ✓');
+        }
+      } catch (e) { M.toast('שגיאה בסנכרון מול ג׳מיני'); }
+    });
     on('#mTkBriefBtn', () => M.triggerDailyBriefingTask(true));
     on('#mTkCopyWaBtn', () => {
       const active = sortedAll.filter(t => !t.completed);
@@ -2276,6 +2297,8 @@
             <div class="m-field"><label>מיקום / זום</label><input name="location" value="${M.esc(wf ? wf.location : '')}" placeholder="חדר דיונים / זום" /></div>
             <div class="m-field"><label>גורם מזמן</label><input name="source" value="${M.esc(wf ? wf.source : '')}" placeholder="לשכת אוגדה / פיקוד" /></div>
           </div>
+          <div class="m-field"><label>👥 משתתפים מגורמי חוץ</label><input name="externalParticipants" value="${M.esc(wf ? (wf.externalParticipants || '') : '')}" placeholder="רשימה מקוצרת (להודעת העוזרת)" /></div>
+          <div class="m-field"><label>📋 אג׳נדה / תקציר</label><input name="agenda" value="${M.esc(wf ? (wf.agenda || '') : '')}" placeholder="פרטי הפגישה (ליומן ולהודעה לבכיר)" /></div>
           <div class="m-field">
             <label>דחיפות</label>
             <select name="priority">
@@ -2346,6 +2369,8 @@
             wf.proposedEndTime = String(fd.get('proposedEndTime') || '11:00');
             wf.location = String(fd.get('location') || '').trim();
             wf.source = String(fd.get('source') || '').trim();
+            wf.externalParticipants = String(fd.get('externalParticipants') || '').trim();
+            wf.agenda = String(fd.get('agenda') || '').trim();
             wf.invitees = invitees;
             wf.hasMoreInvitees = invitees.length > 0;
             openId = tk.id;
@@ -2364,12 +2389,24 @@
               proposedStartTime: String(fd.get('proposedStartTime') || '10:00'),
               proposedEndTime: String(fd.get('proposedEndTime') || '11:00'),
               location: String(fd.get('location') || '').trim(),
+              externalParticipants: String(fd.get('externalParticipants') || '').trim(),
+              agenda: String(fd.get('agenda') || '').trim(),
               invitees
             });
             M.state.tasks.unshift(created);
             openId = created.id;
           }
           await M.saveBureauData({ tasks: M.state.tasks });
+          const savedTk = M.state.tasks.find(x => String(x.id) === String(openId));
+          if (savedTk) {
+            M.postAppsScript('push_schedule_task_to_gemini', { task: savedTk }).then(res => {
+              if (res && res.status === 'success' && res.googleTaskId && savedTk.workflow) {
+                savedTk.workflow.googleTaskId = res.googleTaskId;
+                savedTk.workflow.geminiUpdatedAt = res.geminiUpdatedAt || new Date().toISOString();
+                M.saveBureauData({ tasks: M.state.tasks });
+              }
+            }).catch(() => {});
+          }
           M.toast(tk ? 'פרטי הזימון עודכנו ✓' : '📅 משימת לו״ז חדש נפתחה!');
           M.renderCurrentView();
           if (openId) M.openScheduleWorkflowSheet(openId);
@@ -2393,6 +2430,13 @@
 
     const saveAndReopen = async (msg) => {
       await M.saveBureauData({ tasks: M.state.tasks });
+      M.postAppsScript('push_schedule_task_to_gemini', { task: tk }).then(res => {
+        if (res && res.status === 'success' && res.googleTaskId && tk.workflow) {
+          tk.workflow.googleTaskId = res.googleTaskId;
+          tk.workflow.geminiUpdatedAt = res.geminiUpdatedAt || new Date().toISOString();
+          M.saveBureauData({ tasks: M.state.tasks });
+        }
+      }).catch(() => {});
       if (msg) M.toast(msg);
       M.renderCurrentView();
       M.openScheduleWorkflowSheet(tk.id);
@@ -2496,12 +2540,16 @@
           </div>
         </div>`;
     } else if (wf.stage === 'send_invites') {
+      const isM72 = WF.isMagad72Officer(wf, contacts);
+      const sh72 = isM72 ? WF.findShalisha72(contacts) : null;
       stageHtml = `
         <div class="m-card m-card-tight m-stack-sm">
-          <strong>✉️ שלב 5: שליחת זימון למוזמנים</strong>
+          <strong>✉️ שלב 5: הודעת עדכון לבכיר ולמוזמנים</strong>
           <div class="m-pills">
-            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaInvite">💬 שלח פרטי זימון ב-WA</button>
-            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mSwCopyInvite">📋 העתק נוסח</button>
+            <button type="button" class="m-btn m-btn-emerald m-btn-xs" id="mSwWaExec">💬 עדכון לבכיר (ללא שאלת הגעה)</button>
+            ${isM72 ? `<button type="button" class="m-btn m-btn-primary m-btn-xs" id="mSwWaSh72">💬 עדכן שלישה 72${sh72 && sh72.firstName ? ` (${M.esc(sh72.firstName)})` : ''}</button>` : ''}
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaInvite">👥 WA למוזמנים</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mSwCopyInvite">📋 העתק</button>
           </div>
           <div class="m-subtle" style="font-weight:700">האם יש עוד מוזמנים לבירור סטטוס הגעה?</div>
           <button type="button" class="m-btn m-btn-primary m-btn-full" id="mSwToRsvp">👥 כן — עבור לבירור סטטוס (אישורי הגעה) ◀</button>
@@ -2590,6 +2638,7 @@
         </div>`,
       footerHtml: `
         ${WF.canUndo(tk) ? `<button type="button" class="m-btn m-btn-soft m-btn-sm" id="mSwUndoBtn">↩️ אחורה</button>` : ''}
+        <button type="button" class="m-btn m-btn-primary-soft m-btn-sm" id="mSwCopyGemBtn">✨ לג׳מיני</button>
         <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mSwEditBtn">✏️ ערוך</button>
         <button type="button" class="m-btn m-btn-danger-soft m-btn-sm" id="mSwDelBtn">🗑️</button>`,
       onMount(body, foot) {
@@ -2666,6 +2715,10 @@
             const c = WF.findContactMatch(contacts, wf.targetOfficer);
             pushA(c && c.email ? c.email : '', wf.targetOfficer);
           }
+          if (WF.isKamsachitOfficer(wf, contacts)) {
+            const dep = WF.findKamsachitDeputy(contacts);
+            if (dep) pushA(dep.email || '', dep.role || M.contactFullName(dep));
+          }
           (wf.invitees || []).forEach(inv => pushA(inv.email, inv.role || inv.name));
           const newEv = {
             id: 'ev_' + Date.now(),
@@ -2673,7 +2726,7 @@
             category: 'meeting',
             start, end, allDay: false,
             location: wf.location || '',
-            description: [wf.source ? `גורם מזמן: ${wf.source}` : '', wf.targetOfficer ? `בכיר: ${wf.targetOfficer}` : '', tk.notes || ''].filter(Boolean).join('\n'),
+            description: [wf.agenda || '', wf.source ? `גורם מזמן: ${wf.source}` : '', wf.externalParticipants ? `גורמי חוץ: ${wf.externalParticipants}` : '', wf.targetOfficer ? `בכיר: ${wf.targetOfficer}` : '', tk.notes || ''].filter(Boolean).join('\n'),
             attendees: atts
           };
           try {
@@ -2708,8 +2761,14 @@
           }
           saveAndReopen('קושר לאירוע באישורי ההגעה ✓');
         });
+        bind('#mSwWaExec', () => window.open(M.waUrl(wf.targetOfficerPhone || '', WF.buildWhatsAppMessage('exec_post_schedule', tk)), '_blank', 'noopener,noreferrer'));
+        bind('#mSwWaSh72', () => {
+          const sh = WF.findShalisha72(contacts);
+          window.open(M.waUrl(sh && sh.phone ? sh.phone : '', WF.buildWhatsAppMessage('shalisha72_post_schedule', tk, { shalishaFirstName: sh && sh.firstName ? sh.firstName : '' })), '_blank', 'noopener,noreferrer');
+        });
         bind('#mSwWaInvite', () => window.open(M.waUrl('', WF.buildWhatsAppMessage('invite_dispatch', tk)), '_blank', 'noopener,noreferrer'));
-        bind('#mSwCopyInvite', () => M.copyText(WF.buildWhatsAppMessage('invite_dispatch', tk), 'נוסח הזימון הועתק ✓'));
+        bind('#mSwCopyInvite', () => M.copyText(WF.buildWhatsAppMessage('exec_post_schedule', tk), 'נוסח העדכון הועתק ✓'));
+        bind('#mSwCopyGemBtn', () => M.copyText(WF.buildWhatsAppMessage('gemini_continue_prompt', tk), 'עדכון לג׳מיני הועתק ✓'));
         bind('#mSwToRsvp', () => { WF.transitionStage(tk, 'rsvp_followup', { hasMoreInvitees: true, label: '✉️ נשלח — עובר לבירור אישורי הגעה' }); saveAndReopen(); });
         bind('#mSwNoMoreDone', () => { WF.transitionStage(tk, 'done', { hasMoreInvitees: false, label: '✅ נשלח — אין עוד מוזמנים, הושלם!' }); saveAndReopen('🎉 משימת הלו״ז הושלמה!'); });
         bind('#mSwJumpRsvp', () => {
