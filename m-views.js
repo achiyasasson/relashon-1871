@@ -824,6 +824,27 @@
               <div class="m-progress-red" style="width:${atts.length ? (dec / atts.length) * 100 : 0}%"></div>
             </div>
 
+            ${isAdmin ? (() => {
+              const WF = window.RelashonScheduleWF;
+              const linkedSw = WF ? WF.findTasksForEvent(s.tasks, ev.id) : [];
+              const swTk = linkedSw.find(t => !t.completed) || linkedSw[0];
+              if (!swTk) return '';
+              const swMeta = WF.getStageMeta(WF.ensureWorkflow(swTk).stage);
+              return `<div class="m-sw-rsvp-banner">
+                <div style="min-width:0;flex:1">
+                  <div class="m-row-wrap" style="gap:4px">
+                    <span class="m-tag m-tag-blue">📅 משימת לו״ז חדש</span>
+                    <span class="m-tag m-tag-amber">${swMeta.icon} ${M.esc(swMeta.shortTitle)}</span>
+                  </div>
+                  <strong class="m-truncate" style="display:block;font-size:13px;margin-top:3px">${M.esc(swTk.title)}</strong>
+                </div>
+                <div class="m-row" style="gap:6px;flex-shrink:0">
+                  <button type="button" class="m-btn m-btn-primary m-btn-xs" id="mRsvpSwOpenBtn" data-sw-open="${M.esc(swTk.id)}">📋 שלבים</button>
+                  ${!swTk.completed ? `<button type="button" class="m-btn m-btn-emerald m-btn-xs" id="mRsvpSwDoneBtn" data-sw-done="${M.esc(swTk.id)}">✓ השלם</button>` : ''}
+                </div>
+              </div>`;
+            })() : ''}
+
             ${isAdmin ? `
               <div class="m-pills">
                 <button type="button" class="m-btn m-btn-primary m-btn-xs" id="mRsvpPushBtn">🔔 שלח סטטוס / התראה לטלפון</button>
@@ -974,6 +995,21 @@
       on('#mRsvpPrevEv', () => { if (idx > 0) { s.rsvpEventId = meetings[idx - 1].id; M.renderCurrentView(); } });
       on('#mRsvpNextEv', () => { if (idx < meetings.length - 1) { s.rsvpEventId = meetings[idx + 1].id; M.renderCurrentView(); } });
       on('#mRsvpEvDetails', () => M.openEventSheet(ev.id));
+      on('#mRsvpSwOpenBtn', () => {
+        const btn = main.querySelector('#mRsvpSwOpenBtn');
+        if (btn && M.openScheduleWorkflowSheet) M.openScheduleWorkflowSheet(btn.dataset.swOpen);
+      });
+      on('#mRsvpSwDoneBtn', async () => {
+        const btn = main.querySelector('#mRsvpSwDoneBtn');
+        const WF = window.RelashonScheduleWF;
+        if (!btn || !WF) return;
+        const tk = s.tasks.find(x => String(x.id) === String(btn.dataset.swDone));
+        if (!tk) return;
+        WF.transitionStage(tk, 'done', { label: '✅ הושלם ישירות מעמודת אישורי ההגעה' });
+        await M.saveBureauData({ tasks: s.tasks });
+        M.toast('✅ משימת הלו״ז סומנה כהושלמה!');
+        M.renderCurrentView();
+      });
       on('#mRsvpPickEvBtn', () => {
         M.openSheet({
           title: 'בחר דיון',
@@ -1782,14 +1818,53 @@
       return true;
     });
 
+    const WF = window.RelashonScheduleWF;
     const assignees = Array.from(new Set(s.tasks.map(t => t.assignee).filter(Boolean))).sort();
     const activeCnt = s.tasks.filter(t => !t.completed).length;
     const urgentCnt = s.tasks.filter(t => !t.completed && t.priority === 'urgent').length;
     const doneCnt = s.tasks.filter(t => t.completed).length;
+    const swAll = WF ? s.tasks.filter(t => WF.isScheduleTask(t)) : [];
+    const swActiveCnt = swAll.filter(t => !t.completed).length;
 
     const todayEvs = s.events
       .filter(ev => M.getEventDateIso(ev) === today)
       .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+    const renderScheduleTaskCard = tk => {
+      const wf = WF.ensureWorkflow(tk);
+      const meta = WF.getStageMeta(wf.stage);
+      const pct = WF.computeProgress(wf);
+      const linkedEv = WF.findLinkedEvent(tk, s.events);
+      const evAtts = linkedEv ? M.unifyAttendees(linkedEv) : [];
+      const acc = evAtts.filter(a => a.status === 'accepted').length;
+      const pend = evAtts.filter(a => a.status === 'needsAction').length;
+      const isConflict = meta.branch === 'conflict';
+      const tagCls = tk.completed ? 'm-tag-emerald' : isConflict ? 'm-tag-red' : 'm-tag-blue';
+      return `
+        <article class="m-sw-card ${isConflict ? 'is-conflict' : ''} ${tk.completed ? 'done' : ''}">
+          <button type="button" class="m-sw-card-btn" data-sw-open="${M.esc(tk.id)}">
+            <div class="m-row-wrap" style="gap:5px;margin-bottom:5px">
+              <span class="m-tag ${tagCls}">${meta.icon} ${M.esc(meta.shortTitle)}</span>
+              ${wf.round > 1 ? `<span class="m-tag m-tag-amber">🔁 סבב ${wf.round}</span>` : ''}
+              ${tk.priority === 'urgent' && !tk.completed ? '<span class="m-tag m-tag-red">🔴 דחוף</span>' : ''}
+            </div>
+            <div class="m-task-title" style="margin:0 0 4px">${M.esc(tk.title)}</div>
+            <div class="m-subtle" style="margin-bottom:8px">
+              🎖️ ${M.esc(wf.targetOfficer || '—')}${wf.proposedDate ? ` • 📅 ${M.esc(WF.formatDateShort(wf.proposedDate))} ${M.esc(wf.proposedStartTime || '')}` : ''}${wf.location ? ` • 📍 ${M.esc(wf.location)}` : ''}
+            </div>
+            <div class="m-sw-bar"><div class="m-sw-bar-fill ${isConflict ? 'conflict' : tk.completed ? 'done' : ''}" style="width:${pct}%"></div></div>
+            <div class="m-row-between" style="margin-top:6px;font-size:12px">
+              <strong style="color:var(--primary-text)">${tk.completed ? 'צפה בסיכום ◀' : 'התקדם בשלבים ◀'}</strong>
+              <span class="m-subtle">${pct}%</span>
+            </div>
+          </button>
+          ${linkedEv ? `
+            <div class="m-sw-card-rsvp">
+              <span class="m-subtle" style="font-weight:700">👥 אישורי הגעה: ✓${acc} • ⏳${pend}</span>
+              <button type="button" class="m-btn m-btn-primary-soft m-btn-xs" data-sw-rsvp-ev="${M.esc(linkedEv.id)}">🔗 פתח באישורים</button>
+            </div>` : ''}
+        </article>`;
+    };
 
     const renderDailyTaskCard = tk => {
       const isBriefing = /תדריך בוקר|לו״ז יומי|לו"ז יומי/.test(tk.title || '');
@@ -1833,6 +1908,7 @@
     };
 
     const renderTaskCard = tk => {
+      if (WF && WF.isScheduleTask(tk)) return renderScheduleTaskCard(tk);
       if (M.isDailyAutoTask(tk)) return renderDailyTaskCard(tk);
       const due = M.calculateTaskDueInfo(tk.dueDate, tk.completed);
       const pTag = tk.priority === 'urgent' ? '<span class="m-tag m-tag-red">🔴 דחוף</span>'
@@ -1855,19 +1931,47 @@
     };
 
     let listHtml = '';
-    if (s.taskView === 'kanban') {
+    if (s.taskView === 'schedule' && WF) {
+      if (!s.swFilter) s.swFilter = 'active';
+      const swFiltered = swAll.filter(tk => {
+        const wf = WF.ensureWorkflow(tk);
+        if (s.swFilter === 'active' && tk.completed) return false;
+        if (s.swFilter === 'done' && !tk.completed) return false;
+        if (s.swFilter === 'conflict' && (tk.completed || !['conflict_choice', 'reschedule_attempt', 'cannot_move_consult'].includes(wf.stage))) return false;
+        if (s.swFilter === 'rsvp' && (tk.completed || wf.stage !== 'rsvp_followup')) return false;
+        if (q && !`${tk.title || ''} ${wf.targetOfficer} ${wf.assistantName} ${wf.source} ${tk.notes || ''}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const swConflictCnt = swAll.filter(t => !t.completed && ['conflict_choice', 'reschedule_attempt', 'cannot_move_consult'].includes(WF.ensureWorkflow(t).stage)).length;
+      const swRsvpCnt = swAll.filter(t => !t.completed && WF.ensureWorkflow(t).stage === 'rsvp_followup').length;
+      const swDoneCnt = swAll.filter(t => t.completed).length;
+      listHtml = `
+        <div class="m-pills">
+          ${[['active', `פעילים (${swActiveCnt})`], ['conflict', `🔀 לא מסתדר (${swConflictCnt})`], ['rsvp', `👥 אישורי הגעה (${swRsvpCnt})`], ['done', `✅ הושלמו (${swDoneCnt})`], ['all', `הכל (${swAll.length})`]].map(([k, l]) =>
+            `<button type="button" class="m-pill ${s.swFilter === k ? 'active' : ''}" data-sw-f="${k}">${l}</button>`
+          ).join('')}
+        </div>
+        <div class="m-stack-sm">
+          ${swFiltered.length
+            ? swFiltered.map(renderScheduleTaskCard).join('')
+            : `<div class="m-card m-empty"><div class="m-empty-ico">📅</div><strong>אין משימות לו״ז חדש כאן</strong>לחץ על "➕ לו״ז חדש" כדי לפתוח זימון ולעקוב שלב אחרי שלב</div>`}
+        </div>`;
+    } else if (s.taskView === 'kanban') {
       const kBase = q ? sortedAll.filter(tk => `${tk.title || ''} ${tk.assignee || ''} ${tk.notes || ''} ${tk.dueDate || ''}`.toLowerCase().includes(q)) : sortedAll;
+      const isSw = t => !!(WF && WF.isScheduleTask(t));
       const cols = {
-        urgent: kBase.filter(t => !t.completed && t.priority === 'urgent'),
-        active: kBase.filter(t => !t.completed && t.priority !== 'urgent'),
+        schedule: kBase.filter(t => !t.completed && isSw(t)),
+        urgent: kBase.filter(t => !t.completed && !isSw(t) && t.priority === 'urgent'),
+        active: kBase.filter(t => !t.completed && !isSw(t) && t.priority !== 'urgent'),
         done: kBase.filter(t => t.completed)
       };
-      const curList = cols[s.taskKanbanCol] || cols.urgent;
+      const curList = cols[s.taskKanbanCol] || cols.schedule;
       listHtml = `
-        <div class="m-segment">
-          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'urgent' ? 'active' : ''}" data-tk-col="urgent">🔴 דחוף (${cols.urgent.length})</button>
-          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'active' ? 'active' : ''}" data-tk-col="active">🔵 בטיפול (${cols.active.length})</button>
-          <button type="button" class="m-segment-btn ${s.taskKanbanCol === 'done' ? 'active' : ''}" data-tk-col="done">✅ הושלם (${cols.done.length})</button>
+        <div class="m-pills">
+          <button type="button" class="m-pill ${s.taskKanbanCol === 'schedule' ? 'active' : ''}" data-tk-col="schedule">📅 לו״ז חדש (${cols.schedule.length})</button>
+          <button type="button" class="m-pill ${s.taskKanbanCol === 'urgent' ? 'active' : ''}" data-tk-col="urgent">🔴 דחוף (${cols.urgent.length})</button>
+          <button type="button" class="m-pill ${s.taskKanbanCol === 'active' ? 'active' : ''}" data-tk-col="active">🔵 בטיפול (${cols.active.length})</button>
+          <button type="button" class="m-pill ${s.taskKanbanCol === 'done' ? 'active' : ''}" data-tk-col="done">✅ הושלם (${cols.done.length})</button>
         </div>
         <div class="m-stack-sm">${curList.length ? curList.map(renderTaskCard).join('') : '<div class="m-card m-empty">אין משימות בעמודה זו</div>'}</div>`;
     } else {
@@ -1886,6 +1990,7 @@
         <div class="m-segment">
           <button type="button" class="m-segment-btn ${s.taskView === 'list' ? 'active' : ''}" data-tk-view="list">📋 רשימה</button>
           <button type="button" class="m-segment-btn ${s.taskView === 'kanban' ? 'active' : ''}" data-tk-view="kanban">📊 קנבן</button>
+          <button type="button" class="m-segment-btn ${s.taskView === 'schedule' ? 'active' : ''}" data-tk-view="schedule">📅 לו״ז (${swActiveCnt})</button>
         </div>
 
         <div class="m-search-bar">
@@ -1908,6 +2013,7 @@
           </div>` : ''}
 
         <div class="m-pills">
+          <button type="button" class="m-pill" id="mTkAddSwBtn">📅 + לו״ז חדש</button>
           <button type="button" class="m-pill" id="mTkBriefBtn">☀️ תדריך בוקר 08:00</button>
           <button type="button" class="m-pill" id="mTkCopyWaBtn">💬 העתק ל-WA</button>
           <button type="button" class="m-pill" id="mTkCleanOldBtn">🧹 נקה ישנות</button>
@@ -1916,12 +2022,19 @@
 
         ${listHtml}
       </div>
-      <button type="button" class="m-fab" id="mTkFabAdd">➕ משימה חדשה</button>
+      <button type="button" class="m-fab" id="mTkFabAdd">${s.taskView === 'schedule' ? '📅 לו״ז חדש' : '➕ משימה חדשה'}</button>
     `;
 
     main.querySelectorAll('[data-tk-view]').forEach(b => b.addEventListener('click', () => { s.taskView = b.dataset.tkView; M.renderCurrentView(); }));
     main.querySelectorAll('[data-tk-col]').forEach(b => b.addEventListener('click', () => { s.taskKanbanCol = b.dataset.tkCol; M.renderCurrentView(); }));
     main.querySelectorAll('[data-tk-f]').forEach(b => b.addEventListener('click', () => { s.taskFilter = b.dataset.tkF; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-sw-f]').forEach(b => b.addEventListener('click', () => { s.swFilter = b.dataset.swF; M.renderCurrentView(); }));
+    main.querySelectorAll('[data-sw-open]').forEach(b => b.addEventListener('click', () => M.openScheduleWorkflowSheet && M.openScheduleWorkflowSheet(b.dataset.swOpen)));
+    main.querySelectorAll('[data-sw-rsvp-ev]').forEach(b => b.addEventListener('click', () => {
+      s.rsvpMode = 'meetings';
+      s.rsvpEventId = b.dataset.swRsvpEv;
+      M.switchTab('rsvp');
+    }));
 
     bindDebouncedSearch(main.querySelector('#mTkSearch'), 'mTkSearch', v => { s.taskSearch = v; });
     const clr = main.querySelector('#mTkClear');
@@ -1980,7 +2093,8 @@
     }));
 
     const on = (id, fn) => { const el = main.querySelector(id); if (el) el.addEventListener('click', fn); };
-    on('#mTkFabAdd', () => M.openTaskEditSheet(null));
+    on('#mTkFabAdd', () => s.taskView === 'schedule' && M.openNewScheduleSheet ? M.openNewScheduleSheet(null) : M.openTaskEditSheet(null));
+    on('#mTkAddSwBtn', () => M.openNewScheduleSheet && M.openNewScheduleSheet(null));
     on('#mTkBriefBtn', () => M.triggerDailyBriefingTask(true));
     on('#mTkCopyWaBtn', () => {
       const active = sortedAll.filter(t => !t.completed);
@@ -2114,6 +2228,520 @@
           await M.saveBureauData({ tasks: M.state.tasks });
           M.closeSheet();
           M.toast(isNew ? 'המשימה נוספה ✓' : 'המשימה עודכנה ✓');
+          M.renderCurrentView();
+        });
+      }
+    });
+  };
+
+  // ==================== 5B. MOBILE NEW SCHEDULE WORKFLOW SHEETS ====================
+  M.openNewScheduleSheet = function (existingTaskId) {
+    const WF = window.RelashonScheduleWF;
+    if (!WF || M.state.role !== 'admin') return;
+    const tk = existingTaskId != null ? M.state.tasks.find(x => String(x.id) === String(existingTaskId)) : null;
+    const wf = tk ? WF.ensureWorkflow(tk) : null;
+    const today = M.getTodayIsoIl();
+    const contacts = M.state.contacts || [];
+    const existingEmails = new Set((wf && wf.invitees || []).map(x => (x.email || '').toLowerCase()).filter(Boolean));
+
+    M.openSheet({
+      title: tk ? '✏️ עריכת זימון / לו״ז חדש' : '📅 הכנסת משימת לו״ז חדש',
+      sub: 'שלב 1: קבלת הזימון — ייפתח מסלול השלבים המלא',
+      html: `
+        <form id="mSwCreateForm" class="m-form-stack">
+          <div class="m-field"><label>כותרת הדיון / הזימון *</label><input name="title" required value="${M.esc(tk ? tk.title : '')}" placeholder="למשל: הערכת מצב עם אוגדה / סיור גזרה" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field">
+              <label>בכיר מוביל</label>
+              <select id="mSwOfficerSel">
+                <option value="">— בחר מאלפון —</option>
+                ${contacts.map((c, i) => `<option value="${M.esc(c.role || M.contactFullName(c))}" data-cidx="${i}" ${wf && wf.targetOfficer === (c.role || M.contactFullName(c)) ? 'selected' : ''}>${M.esc((c.role || M.contactFullName(c)) + (c.role ? ' — ' + M.contactFullName(c) : ''))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="m-field">
+              <label>או שם/תפקיד בכיר</label>
+              <input name="targetOfficer" id="mSwOfficerInp" value="${M.esc(wf ? wf.targetOfficer : 'מח״ט')}" />
+            </div>
+          </div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>עוזר/ת (מהאלפון)</label><input name="assistantName" id="mSwAsstName" value="${M.esc(wf ? wf.assistantName : '')}" placeholder="שם עוזר/ת" /></div>
+            <div class="m-field"><label>טלפון עוזר/ת</label><input name="assistantPhone" id="mSwAsstPhone" type="tel" dir="ltr" value="${M.esc(wf ? wf.assistantPhone : '')}" placeholder="050-0000000" /></div>
+          </div>
+          <div class="m-field"><label>תאריך מוצע</label><input name="proposedDate" type="date" value="${M.esc(wf && wf.proposedDate ? wf.proposedDate : today)}" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>התחלה</label><input name="proposedStartTime" type="time" value="${M.esc(wf ? wf.proposedStartTime : '10:00')}" /></div>
+            <div class="m-field"><label>סיום</label><input name="proposedEndTime" type="time" value="${M.esc(wf ? wf.proposedEndTime : '11:00')}" /></div>
+          </div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>מיקום / זום</label><input name="location" value="${M.esc(wf ? wf.location : '')}" placeholder="חדר דיונים / זום" /></div>
+            <div class="m-field"><label>גורם מזמן</label><input name="source" value="${M.esc(wf ? wf.source : '')}" placeholder="לשכת אוגדה / פיקוד" /></div>
+          </div>
+          <div class="m-field">
+            <label>דחיפות</label>
+            <select name="priority">
+              <option value="urgent" ${tk && tk.priority === 'urgent' ? 'selected' : ''}>🔴 דחוף ביותר</option>
+              <option value="high" ${!tk || tk.priority === 'high' ? 'selected' : ''}>🟠 עדיפות גבוהה</option>
+              <option value="normal" ${tk && tk.priority === 'normal' ? 'selected' : ''}>🟢 שוטף</option>
+            </select>
+          </div>
+          <div class="m-field">
+            <label>מוזמנים רלוונטיים נוספים</label>
+            <div class="m-sw-guest-list">
+              ${contacts.map((c, i) => `
+                <label class="m-check-row" style="padding:6px 8px">
+                  <input type="checkbox" class="m-sw-inv-chk" data-cidx="${i}" ${c.email && existingEmails.has(c.email.toLowerCase()) ? 'checked' : ''} />
+                  <span class="m-truncate">${M.esc(c.role || M.contactFullName(c))}${c.role ? ` (${M.esc(M.contactFullName(c))})` : ''}</span>
+                </label>`).join('')}
+            </div>
+          </div>
+          <div class="m-field"><label>הערות</label><textarea name="notes" rows="2">${M.esc(tk ? (tk.notes || '') : '')}</textarea></div>
+        </form>`,
+      footerHtml: `<button type="button" class="m-btn m-btn-primary m-btn-lg" id="mSwSaveBtn">${tk ? '💾 שמור שינויים' : '🚀 פתח משימת לו״ז חדש'}</button>`,
+      onMount(body, foot) {
+        const offSel = body.querySelector('#mSwOfficerSel');
+        const applyOfficer = () => {
+          const opt = offSel.options[offSel.selectedIndex];
+          const idx = opt && opt.dataset.cidx;
+          if (idx == null || idx === '') return;
+          const c = contacts[Number(idx)];
+          if (!c) return;
+          body.querySelector('#mSwOfficerInp').value = c.role || M.contactFullName(c);
+          body.querySelector('#mSwAsstName').value = c.assistant || '';
+          body.querySelector('#mSwAsstPhone').value = c.assistantPhone || c.phone || '';
+        };
+        offSel.addEventListener('change', applyOfficer);
+        if (!tk) {
+          for (let i = 0; i < offSel.options.length; i++) {
+            if (offSel.options[i].value === 'מח״ט' || offSel.options[i].value === 'מח"ט') {
+              offSel.selectedIndex = i; applyOfficer(); break;
+            }
+          }
+        }
+        foot.querySelector('#mSwSaveBtn').addEventListener('click', async () => {
+          const f = body.querySelector('#mSwCreateForm');
+          if (!f.reportValidity()) return;
+          const fd = new FormData(f);
+          const officer = String(fd.get('targetOfficer') || '').trim() || 'מח״ט';
+          const matched = WF.findContactMatch(contacts, officer);
+          const invitees = [];
+          body.querySelectorAll('.m-sw-inv-chk:checked').forEach(cb => {
+            const c = contacts[Number(cb.dataset.cidx)];
+            if (!c) return;
+            invitees.push({ name: M.contactFullName(c), role: c.role || '', email: (c.email || '').toLowerCase(), phone: c.phone || '' });
+          });
+
+          let openId = null;
+          if (tk) {
+            tk.title = String(fd.get('title') || '').trim();
+            tk.priority = String(fd.get('priority') || 'high');
+            tk.dueDate = String(fd.get('proposedDate') || '').trim();
+            tk.notes = String(fd.get('notes') || '').trim();
+            wf.targetOfficer = officer;
+            wf.targetOfficerEmail = (matched && matched.email || wf.targetOfficerEmail || '').toLowerCase();
+            wf.targetOfficerPhone = (matched && matched.phone || wf.targetOfficerPhone || '');
+            wf.assistantName = String(fd.get('assistantName') || '').trim();
+            wf.assistantPhone = String(fd.get('assistantPhone') || '').trim();
+            wf.proposedDate = String(fd.get('proposedDate') || '').trim();
+            wf.proposedStartTime = String(fd.get('proposedStartTime') || '10:00');
+            wf.proposedEndTime = String(fd.get('proposedEndTime') || '11:00');
+            wf.location = String(fd.get('location') || '').trim();
+            wf.source = String(fd.get('source') || '').trim();
+            wf.invitees = invitees;
+            wf.hasMoreInvitees = invitees.length > 0;
+            openId = tk.id;
+          } else {
+            const created = WF.createScheduleTask({
+              title: String(fd.get('title') || '').trim(),
+              priority: String(fd.get('priority') || 'high'),
+              notes: String(fd.get('notes') || '').trim(),
+              source: String(fd.get('source') || '').trim(),
+              targetOfficer: officer,
+              targetOfficerEmail: matched && matched.email ? matched.email : '',
+              targetOfficerPhone: matched && matched.phone ? matched.phone : '',
+              assistantName: String(fd.get('assistantName') || '').trim(),
+              assistantPhone: String(fd.get('assistantPhone') || '').trim(),
+              proposedDate: String(fd.get('proposedDate') || '').trim(),
+              proposedStartTime: String(fd.get('proposedStartTime') || '10:00'),
+              proposedEndTime: String(fd.get('proposedEndTime') || '11:00'),
+              location: String(fd.get('location') || '').trim(),
+              invitees
+            });
+            M.state.tasks.unshift(created);
+            openId = created.id;
+          }
+          await M.saveBureauData({ tasks: M.state.tasks });
+          M.toast(tk ? 'פרטי הזימון עודכנו ✓' : '📅 משימת לו״ז חדש נפתחה!');
+          M.renderCurrentView();
+          if (openId) M.openScheduleWorkflowSheet(openId);
+        });
+      }
+    });
+  };
+
+  M.openScheduleWorkflowSheet = function (taskId) {
+    const WF = window.RelashonScheduleWF;
+    if (!WF || M.state.role !== 'admin') return;
+    const tk = M.state.tasks.find(x => String(x.id) === String(taskId));
+    if (!tk) return;
+    const wf = WF.ensureWorkflow(tk);
+    const meta = WF.getStageMeta(wf.stage);
+    const pct = WF.computeProgress(wf);
+    const today = M.getTodayIsoIl();
+    const contacts = M.state.contacts || [];
+    const events = M.state.events || [];
+    const linkedEv = WF.findLinkedEvent(tk, events);
+
+    const saveAndReopen = async (msg) => {
+      await M.saveBureauData({ tasks: M.state.tasks });
+      if (msg) M.toast(msg);
+      M.renderCurrentView();
+      M.openScheduleWorkflowSheet(tk.id);
+    };
+
+    let stageHtml = '';
+    if (wf.stage === 'received' || wf.stage === 'sent_for_approval') {
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm">
+          <strong>📤 שלב 2: שליחה לעוזר ולמוזמנים הרלוונטיים</strong>
+          <div class="m-subtle">בכיר: <strong>${M.esc(wf.targetOfficer)}</strong>${wf.assistantName ? ` • עוזר/ת: ${M.esc(wf.assistantName)}` : ''}</div>
+          <div class="m-pills">
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaAsst">💬 WA לעוזר/בכיר</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mSwWaGrp">👥 WA למוזמנים</button>
+          </div>
+          <button type="button" class="m-btn m-btn-primary m-btn-full" id="mSwNextDecision">✅ נשלח — עבור לצומת האישור ◀</button>
+        </div>`;
+    } else if (wf.stage === 'approval_decision') {
+      stageHtml = `
+        <div class="m-stack-sm">
+          <strong style="font-size:14px">⚖️ שלב 3: האם המועד אושר ומסתדר?</strong>
+          <button type="button" class="m-sw-choice-card green" id="mSwOptApprove">
+            <strong>✅ אופציה 1: יש אישור!</strong>
+            <span class="m-subtle">עובר לשלב ההכנסה ליומן ← שליחה למוזמנים ← בירור אישורי הגעה</span>
+          </button>
+          <button type="button" class="m-sw-choice-card red" id="mSwOptConflict">
+            <strong>❌ אופציה 2: לא מסתדר</strong>
+            <span class="m-subtle">ניסיון להעביר לזמן מתאים, או פנייה לבכיר (סירוב / העברה לקצין אחר)</span>
+          </button>
+        </div>`;
+    } else if (wf.stage === 'conflict_choice') {
+      stageHtml = `
+        <div class="m-stack-sm">
+          <strong style="font-size:14px">🔀 המועד לא מסתדר — בחר מסלול:</strong>
+          <button type="button" class="m-sw-choice-card amber" id="mSwOptResched">
+            <strong>🔄 אופציה 1: לנסות להעביר לזמן מתאים</strong>
+            <span class="m-subtle">אם נצליח — משנים תאריך ועוברים להכנסה ליומן וכל שאר השלבים</span>
+          </button>
+          <button type="button" class="m-sw-choice-card red" id="mSwOptConsult">
+            <strong>📞 אופציה 2: אין אפשרות להזיז — פנייה לבכיר</strong>
+            <span class="m-subtle">בירור מול ${M.esc(wf.targetOfficer)}: להודיע שלא יכולים או להעביר לקצין אחר</span>
+          </button>
+        </div>`;
+    } else if (wf.stage === 'reschedule_attempt') {
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm">
+          <div class="m-row-between">
+            <strong>🔄 ניסיון הזזה לזמן מתאים</strong>
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaResched">💬 WA</button>
+          </div>
+          <div class="m-field"><label>📅 תאריך חדש</label><input id="mSwNewDate" type="date" value="${M.esc(wf.proposedDate || today)}" /></div>
+          <div class="m-form-grid-2">
+            <div class="m-field"><label>התחלה חדשה</label><input id="mSwNewStart" type="time" value="${M.esc(wf.proposedStartTime || '10:00')}" /></div>
+            <div class="m-field"><label>סיום חדש</label><input id="mSwNewEnd" type="time" value="${M.esc(wf.proposedEndTime || '11:00')}" /></div>
+          </div>
+          <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mSwReschedOk">✅ הצלחנו! עדכן תאריך והמשך ליומן ◀</button>
+          <button type="button" class="m-btn m-btn-danger-soft m-btn-full" id="mSwReschedFail">🚫 לא הצלחנו להזיז — פנייה לבכיר</button>
+        </div>`;
+    } else if (wf.stage === 'cannot_move_consult') {
+      stageHtml = `
+        <div class="m-stack-sm">
+          <div class="m-card m-card-tight m-row-between">
+            <div><strong>📞 פנייה אל ${M.esc(wf.targetOfficer)}</strong><div class="m-subtle">אין אפשרות להזיז — מה הבכיר מנחה?</div></div>
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaConsult">💬 פנה ב-WA</button>
+          </div>
+          <div class="m-card m-card-tight m-stack-sm">
+            <strong>1️⃣ פשוט להגיד שלא יכולים (סיום)</strong>
+            <div class="m-field"><input id="mSwDecReason" placeholder="סיבה קצרה (אופציונלי)" /></div>
+            <div class="m-row" style="gap:6px">
+              <button type="button" class="m-btn m-btn-emerald-soft m-btn-sm" id="mSwWaDecline">💬 הודעת WA</button>
+              <button type="button" class="m-btn m-btn-danger m-btn-sm" style="flex:1" id="mSwDoDecline">🚫 לא יכולים — סגור</button>
+            </div>
+          </div>
+          <div class="m-card m-card-tight m-stack-sm" style="border-color:var(--primary)">
+            <strong>2️⃣ להעביר את הזימון לקצין אחר (חוזר לשלב 2 🔁)</strong>
+            <div class="m-field">
+              <select id="mSwDelSel">
+                <option value="">— בחר מהאלפון —</option>
+                ${contacts.map((c, i) => `<option value="${M.esc(c.role || M.contactFullName(c))}" data-cidx="${i}">${M.esc((c.role || M.contactFullName(c)) + (c.role ? ' — ' + M.contactFullName(c) : ''))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="m-field"><input id="mSwDelName" placeholder="או הקלד שם/תפקיד המקבל החדש *" /></div>
+            <button type="button" class="m-btn m-btn-primary m-btn-full" id="mSwDoDelegate">🔁 העבר וחזור על השלבים (סבב ${(wf.round || 1) + 1})</button>
+          </div>
+        </div>`;
+    } else if (wf.stage === 'add_to_calendar') {
+      const evOpts = events.slice().sort((a, b) => String(b.start || '').localeCompare(String(a.start || ''))).slice(0, 50)
+        .map(ev => `<option value="${M.esc(ev.id)}" ${wf.linkedEventId === ev.id ? 'selected' : ''}>${M.esc(WF.formatDateShort(M.getEventDateIso(ev)) + ' • ' + ev.summary)}</option>`).join('');
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm">
+          <strong>📅 שלב 4: הכנסה ליומן החטיבתי</strong>
+          <div class="m-subtle">ייצור אירוע ביומן + Google Calendar ויקשר אוטומטית לאישורי הגעה.</div>
+          <button type="button" class="m-btn m-btn-primary m-btn-full" id="mSwCreateCal">📅 הכנס ליומן + Google Calendar</button>
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mSwManualCal">✓ כבר הכנסתי ידנית — המשך</button>
+          <div class="m-field" style="margin-top:4px">
+            <label>🔗 או קשר לאירוע קיים ביומן:</label>
+            <div class="m-row" style="gap:6px">
+              <select id="mSwLinkEvSel" style="flex:1"><option value="">— בחר אירוע —</option>${evOpts}</select>
+              <button type="button" class="m-btn m-btn-primary-soft m-btn-sm" id="mSwLinkEvBtn">קשר</button>
+            </div>
+          </div>
+        </div>`;
+    } else if (wf.stage === 'send_invites') {
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm">
+          <strong>✉️ שלב 5: שליחת זימון למוזמנים</strong>
+          <div class="m-pills">
+            <button type="button" class="m-btn m-btn-emerald-soft m-btn-xs" id="mSwWaInvite">💬 שלח פרטי זימון ב-WA</button>
+            <button type="button" class="m-btn m-btn-soft m-btn-xs" id="mSwCopyInvite">📋 העתק נוסח</button>
+          </div>
+          <div class="m-subtle" style="font-weight:700">האם יש עוד מוזמנים לבירור סטטוס הגעה?</div>
+          <button type="button" class="m-btn m-btn-primary m-btn-full" id="mSwToRsvp">👥 כן — עבור לבירור סטטוס (אישורי הגעה) ◀</button>
+          <button type="button" class="m-btn m-btn-emerald-soft m-btn-full" id="mSwNoMoreDone">✅ אין עוד מוזמנים — השלם משימה!</button>
+        </div>`;
+    } else if (wf.stage === 'rsvp_followup') {
+      const evAtts = linkedEv ? M.unifyAttendees(linkedEv) : [];
+      const acc = evAtts.filter(a => a.status === 'accepted').length;
+      const pend = evAtts.filter(a => a.status === 'needsAction').length;
+      const dec = evAtts.filter(a => a.status === 'declined' || a.status === 'tentative').length;
+      const evOpts2 = events.slice().sort((a, b) => String(b.start || '').localeCompare(String(a.start || ''))).slice(0, 50)
+        .map(ev => `<option value="${M.esc(ev.id)}" ${wf.linkedEventId === ev.id ? 'selected' : ''}>${M.esc(WF.formatDateShort(M.getEventDateIso(ev)) + ' • ' + ev.summary)}</option>`).join('');
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm">
+          <div class="m-row-between">
+            <strong>👥 שלב 6: בירור אישורי הגעה</strong>
+            ${linkedEv ? `<button type="button" class="m-btn m-btn-primary-soft m-btn-xs" id="mSwJumpRsvp">🔗 פתח באישורים</button>` : ''}
+          </div>
+          ${linkedEv ? `
+            <div class="m-row-between" style="font-size:12.5px;font-weight:800">
+              <span style="color:var(--emerald)">✓ ${acc} אישרו</span>
+              <span style="color:var(--amber)">⏳ ${pend} ממתינים</span>
+              <span style="color:var(--red)">✗ ${dec} דחו/נציג</span>
+            </div>
+            <div class="m-stack-sm" style="max-height:220px;overflow-y:auto">
+              ${evAtts.map((a, i) => `
+                <div class="m-row-between" style="padding:6px 8px;border-radius:10px;background:var(--surface-2);gap:6px">
+                  <div style="min-width:0;flex:1">
+                    <div class="m-truncate" style="font-weight:700;font-size:13px">${M.esc(a.name)}</div>
+                    <div class="m-subtle">${a.status === 'accepted' ? '✓ מגיע' : a.status === 'tentative' ? '👤 נציג' : a.status === 'declined' ? '✗ לא מגיע' : '⏳ ממתין'}</div>
+                  </div>
+                  <div class="m-row" style="gap:4px">
+                    <button type="button" class="m-btn m-btn-xs ${a.status === 'accepted' ? 'm-btn-emerald' : 'm-btn-emerald-soft'}" data-msw-rsvp="${i}" data-st="accepted">✓</button>
+                    <button type="button" class="m-btn m-btn-xs ${a.status === 'tentative' ? 'm-btn-amber' : 'm-btn-amber-soft'}" data-msw-rsvp="${i}" data-st="tentative">👤</button>
+                    <button type="button" class="m-btn m-btn-xs ${a.status === 'declined' ? 'm-btn-danger' : 'm-btn-danger-soft'}" data-msw-rsvp="${i}" data-st="declined">✗</button>
+                  </div>
+                </div>`).join('') || '<div class="m-subtle">אין מוזמנים באירוע זה</div>'}
+            </div>
+            ${pend > 0 ? `<button type="button" class="m-btn m-btn-amber-soft m-btn-sm m-btn-full" id="mSwNudgeWa">💬 תזכורת WA לממתינים (${pend})</button>` : ''}
+          ` : `
+            <div class="m-subtle">קשר לאירוע מהיומן כדי לסנכרן חי עם עמודת אישורי ההגעה:</div>
+            <div class="m-row" style="gap:6px">
+              <select id="mSwLinkEvSel" style="flex:1"><option value="">— בחר אירוע —</option>${evOpts2}</select>
+              <button type="button" class="m-btn m-btn-primary-soft m-btn-sm" id="mSwLinkEvBtn">קשר</button>
+            </div>
+            <button type="button" class="m-btn m-btn-primary-soft m-btn-sm m-btn-full" id="mSwCreateCalStay">📅 צור אירוע ביומן וקשר</button>
+          `}
+          <button type="button" class="m-btn m-btn-emerald m-btn-full" id="mSwMarkDone">✅ כל הסטטוסים בוררו — השלם משימה!</button>
+        </div>`;
+    } else {
+      stageHtml = `
+        <div class="m-card m-card-tight m-stack-sm" style="text-align:center">
+          <div style="font-size:28px">${wf.stage === 'declined_closed' ? '🚫' : '🎉'}</div>
+          <strong>${wf.stage === 'declined_closed' ? 'נסגר — עודכן שלא יכולים להגיע' : 'משימת הלו״ז הושלמה בהצלחה!'}</strong>
+          ${wf.declineReason ? `<div class="m-subtle">סיבה: ${M.esc(wf.declineReason)}</div>` : ''}
+          ${linkedEv ? `<button type="button" class="m-btn m-btn-primary-soft m-btn-full" id="mSwJumpRsvp">🔗 צפה באישורי ההגעה</button>` : ''}
+          <button type="button" class="m-btn m-btn-soft m-btn-full" id="mSwReopen">↩️ פתח מחדש לטיפול</button>
+        </div>`;
+    }
+
+    M.openSheet({
+      title: `📅 ${tk.title}`,
+      sub: `${meta.icon} ${meta.shortTitle}${wf.round > 1 ? ` • סבב ${wf.round}` : ''} • ${wf.targetOfficer || ''}`,
+      html: `
+        <div class="m-stack">
+          <div class="m-card m-card-tight">
+            <div class="m-subtle">📅 ${M.esc(WF.formatDateHe(wf.proposedDate))}${wf.proposedStartTime ? ` • ⏰ ${M.esc(wf.proposedStartTime)}–${M.esc(wf.proposedEndTime || '')}` : ''}</div>
+            ${wf.location ? `<div class="m-subtle">📍 ${M.esc(wf.location)}</div>` : ''}
+            ${wf.source ? `<div class="m-subtle">📨 גורם מזמן: ${M.esc(wf.source)}</div>` : ''}
+            <div class="m-sw-bar" style="margin-top:8px"><div class="m-sw-bar-fill ${meta.branch === 'conflict' ? 'conflict' : tk.completed ? 'done' : ''}" style="width:${pct}%"></div></div>
+          </div>
+
+          ${stageHtml}
+
+          <details class="m-card m-card-tight">
+            <summary style="font-weight:700;font-size:12.5px;cursor:pointer">📜 היסטוריית שלבים (${(wf.history || []).length})</summary>
+            <div class="m-stack-sm" style="margin-top:8px">
+              ${(wf.history || []).slice().reverse().map(h => `
+                <div style="font-size:12px;border-bottom:1px solid var(--border);padding-bottom:4px">
+                  <span class="m-subtle" dir="ltr">${M.esc(WF.formatTimeStamp(h.ts))}</span>
+                  <div style="font-weight:700">${M.esc(h.label)}</div>
+                  ${h.note ? `<div class="m-subtle">${M.esc(h.note)}</div>` : ''}
+                </div>`).join('')}
+            </div>
+          </details>
+        </div>`,
+      footerHtml: `
+        ${WF.canUndo(tk) ? `<button type="button" class="m-btn m-btn-soft m-btn-sm" id="mSwUndoBtn">↩️ אחורה</button>` : ''}
+        <button type="button" class="m-btn m-btn-soft m-btn-sm" id="mSwEditBtn">✏️ ערוך</button>
+        <button type="button" class="m-btn m-btn-danger-soft m-btn-sm" id="mSwDelBtn">🗑️</button>`,
+      onMount(body, foot) {
+        const bind = (sel, fn) => { const el = body.querySelector(sel) || foot.querySelector(sel); if (el) el.addEventListener('click', fn); };
+        bind('#mSwWaAsst', () => window.open(M.waUrl(wf.assistantPhone || wf.targetOfficerPhone || '', WF.buildWhatsAppMessage('check_availability', tk)), '_blank', 'noopener,noreferrer'));
+        bind('#mSwWaGrp', () => window.open(M.waUrl('', WF.buildWhatsAppMessage('check_availability', tk)), '_blank', 'noopener,noreferrer'));
+        bind('#mSwNextDecision', () => { WF.transitionStage(tk, 'approval_decision', { label: '📤 נשלח לעוזר ולמוזמנים — ממתין לאישור' }); saveAndReopen('עובר לצומת האישור'); });
+        bind('#mSwOptApprove', () => { WF.transitionStage(tk, 'add_to_calendar', { label: '✅ התקבל אישור — עובר להכנסה ליומן' }); saveAndReopen('אושר! עובר להכנסה ליומן'); });
+        bind('#mSwOptConflict', () => { WF.transitionStage(tk, 'conflict_choice', { label: '❌ לא מסתדר — בודק חלופות' }); saveAndReopen(); });
+        bind('#mSwOptResched', () => { WF.transitionStage(tk, 'reschedule_attempt', { label: '🔄 מנסה להעביר לזמן מתאים' }); saveAndReopen(); });
+        bind('#mSwOptConsult', () => { WF.transitionStage(tk, 'cannot_move_consult', { label: '🚫 אין אפשרות להזיז — פנייה לבכיר' }); saveAndReopen(); });
+        bind('#mSwWaResched', () => window.open(M.waUrl('', WF.buildWhatsAppMessage('reschedule', tk, { newDate: (body.querySelector('#mSwNewDate') || {}).value, newStartTime: (body.querySelector('#mSwNewStart') || {}).value })), '_blank', 'noopener,noreferrer'));
+        bind('#mSwReschedOk', () => {
+          const nd = (body.querySelector('#mSwNewDate') || {}).value;
+          const ns = (body.querySelector('#mSwNewStart') || {}).value || wf.proposedStartTime;
+          const ne = (body.querySelector('#mSwNewEnd') || {}).value || wf.proposedEndTime;
+          if (!nd) { M.toast('נא לבחור תאריך חדש'); return; }
+          WF.transitionStage(tk, 'add_to_calendar', { newDate: nd, newStartTime: ns, newEndTime: ne, label: '✅ הצלחנו להזיז מועד — עובר ליומן', note: `${WF.formatDateShort(nd)} ${ns}` });
+          saveAndReopen('המועד עודכן! עובר להכנסה ליומן ✓');
+        });
+        bind('#mSwReschedFail', () => { WF.transitionStage(tk, 'cannot_move_consult', { label: '🚫 לא הצלחנו להזיז — פנייה לבכיר' }); saveAndReopen(); });
+        bind('#mSwWaConsult', () => window.open(M.waUrl(wf.targetOfficerPhone || wf.assistantPhone || '', WF.buildWhatsAppMessage('consult_officer', tk)), '_blank', 'noopener,noreferrer'));
+        bind('#mSwWaDecline', () => window.open(M.waUrl('', WF.buildWhatsAppMessage('decline_notice', tk, { reason: (body.querySelector('#mSwDecReason') || {}).value })), '_blank', 'noopener,noreferrer'));
+        bind('#mSwDoDecline', () => {
+          const reason = String((body.querySelector('#mSwDecReason') || {}).value || '').trim();
+          WF.transitionStage(tk, 'declined_closed', { declineReason: reason, label: '🚫 עודכן שלא יכולים — נסגר', note: reason });
+          saveAndReopen('המשימה נסגרה');
+        });
+        const delSel = body.querySelector('#mSwDelSel');
+        if (delSel) delSel.addEventListener('change', () => {
+          const opt = delSel.options[delSel.selectedIndex];
+          if (opt && opt.value) body.querySelector('#mSwDelName').value = opt.value;
+        });
+        bind('#mSwDoDelegate', () => {
+          const newOff = String((body.querySelector('#mSwDelName') || {}).value || '').trim();
+          if (!newOff) { M.toast('נא לבחור למי להעביר'); return; }
+          const prev = wf.targetOfficer || 'הבכיר';
+          const matched = WF.findContactMatch(contacts, newOff);
+          WF.transitionStage(tk, 'sent_for_approval', {
+            delegateOfficer: newOff,
+            delegateEmail: matched && matched.email ? matched.email : '',
+            delegatePhone: matched && matched.phone ? matched.phone : '',
+            delegateAssistant: matched && matched.assistant ? matched.assistant : '',
+            delegateAssistantPhone: matched ? (matched.assistantPhone || matched.phone || '') : '',
+            label: `🔁 הועבר אל ${newOff} — חוזר לשלב 2 (סבב ${(wf.round || 1) + 1})`,
+            note: `מ-${prev} אל ${newOff}`
+          });
+          saveAndReopen(`הועבר אל ${newOff} — סבב ${wf.round}`);
+        });
+
+        const createCal = async (stayRsvp) => {
+          const pDate = wf.proposedDate || today;
+          const sTime = wf.proposedStartTime || '10:00';
+          let eTime = wf.proposedEndTime || '11:00';
+          if (eTime <= sTime) {
+            const [hh, mm] = sTime.split(':').map(Number);
+            eTime = `${String(Math.min(23, (hh || 10) + 1)).padStart(2, '0')}:${String(mm || 0).padStart(2, '0')}`;
+          }
+          const off = M.getIsraelOffsetForDate(pDate);
+          const start = `${pDate}T${sTime}:00${off}`;
+          const end = `${pDate}T${eTime}:00${off}`;
+          const atts = [];
+          const seen = new Set();
+          const pushA = (em, nm) => {
+            const e = String(em || '').toLowerCase().trim();
+            const n = String(nm || '').trim();
+            const k = e || n.toLowerCase();
+            if (!k || seen.has(k)) return;
+            seen.add(k);
+            atts.push({ email: e, displayName: n || e, name: n || e, responseStatus: 'needsAction', status: 'needsAction' });
+          };
+          if (wf.targetOfficerEmail) pushA(wf.targetOfficerEmail, wf.targetOfficer);
+          else if (wf.targetOfficer) {
+            const c = WF.findContactMatch(contacts, wf.targetOfficer);
+            pushA(c && c.email ? c.email : '', wf.targetOfficer);
+          }
+          (wf.invitees || []).forEach(inv => pushA(inv.email, inv.role || inv.name));
+          const newEv = {
+            id: 'ev_' + Date.now(),
+            summary: tk.title,
+            category: 'meeting',
+            start, end, allDay: false,
+            location: wf.location || '',
+            description: [wf.source ? `גורם מזמן: ${wf.source}` : '', wf.targetOfficer ? `בכיר: ${wf.targetOfficer}` : '', tk.notes || ''].filter(Boolean).join('\n'),
+            attendees: atts
+          };
+          try {
+            const res = await M.postAppsScript('create_event', {
+              summary: newEv.summary, start, end, allDay: false,
+              location: newEv.location, description: newEv.description,
+              attendeeEmails: atts.map(a => a.email).filter(Boolean)
+            });
+            if (res && res.id) newEv.id = res.id;
+          } catch (e) { console.warn('Mobile SW create_event fallback:', e); }
+          M.state.events.push(newEv);
+          M.bumpDataVersion();
+          WF.transitionStage(tk, stayRsvp ? 'rsvp_followup' : 'send_invites', {
+            linkedEventId: newEv.id,
+            label: '📅 הוכנס ליומן החטיבתי וקושר לאישורי הגעה'
+          });
+          await M.saveBureauData({ events: M.state.events, tasks: M.state.tasks });
+          M.toast('📅 האירוע נוסף ליומן וקושר לאישורי ההגעה ✓');
+          M.renderCurrentView();
+          M.openScheduleWorkflowSheet(tk.id);
+        };
+        bind('#mSwCreateCal', () => createCal(false));
+        bind('#mSwCreateCalStay', () => createCal(true));
+        bind('#mSwManualCal', () => { WF.transitionStage(tk, 'send_invites', { calendarAddedManual: true, label: '📅 סומן שהוכנס ידנית ליומן' }); saveAndReopen(); });
+        bind('#mSwLinkEvBtn', () => {
+          const evId = (body.querySelector('#mSwLinkEvSel') || {}).value;
+          if (!evId) { M.toast('נא לבחור אירוע'); return; }
+          if (wf.stage === 'add_to_calendar') {
+            WF.transitionStage(tk, 'send_invites', { linkedEventId: evId, label: '🔗 קושר לאירוע קיים ביומן' });
+          } else {
+            wf.linkedEventId = evId;
+          }
+          saveAndReopen('קושר לאירוע באישורי ההגעה ✓');
+        });
+        bind('#mSwWaInvite', () => window.open(M.waUrl('', WF.buildWhatsAppMessage('invite_dispatch', tk)), '_blank', 'noopener,noreferrer'));
+        bind('#mSwCopyInvite', () => M.copyText(WF.buildWhatsAppMessage('invite_dispatch', tk), 'נוסח הזימון הועתק ✓'));
+        bind('#mSwToRsvp', () => { WF.transitionStage(tk, 'rsvp_followup', { hasMoreInvitees: true, label: '✉️ נשלח — עובר לבירור אישורי הגעה' }); saveAndReopen(); });
+        bind('#mSwNoMoreDone', () => { WF.transitionStage(tk, 'done', { hasMoreInvitees: false, label: '✅ נשלח — אין עוד מוזמנים, הושלם!' }); saveAndReopen('🎉 משימת הלו״ז הושלמה!'); });
+        bind('#mSwJumpRsvp', () => {
+          if (!linkedEv) return;
+          M.closeSheet();
+          M.state.rsvpMode = 'meetings';
+          M.state.rsvpEventId = linkedEv.id;
+          M.switchTab('rsvp');
+        });
+        bind('#mSwNudgeWa', () => {
+          const evAtts = linkedEv ? M.unifyAttendees(linkedEv) : [];
+          const pNames = evAtts.filter(a => a.status === 'needsAction').map(a => a.role || a.name);
+          window.open(M.waUrl('', WF.buildWhatsAppMessage('rsvp_nudge', tk, { pendingNames: pNames })), '_blank', 'noopener,noreferrer');
+        });
+        body.querySelectorAll('[data-msw-rsvp]').forEach(b => b.addEventListener('click', async () => {
+          if (!linkedEv) return;
+          const evAtts = M.unifyAttendees(linkedEv);
+          const att = evAtts[Number(b.dataset.mswRsvp)];
+          if (!att) return;
+          await M.setRsvpStatus(linkedEv.id, att.emails, b.dataset.st, '');
+          M.openScheduleWorkflowSheet(tk.id);
+        }));
+        bind('#mSwMarkDone', () => { WF.transitionStage(tk, 'done', { label: '✅ כל הסטטוסים בוררו — הושלם!' }); saveAndReopen('🎉 המשימה הושלמה!'); });
+        bind('#mSwReopen', () => { WF.transitionStage(tk, wf.linkedEventId ? 'rsvp_followup' : 'sent_for_approval', { label: '↩️ נפתח מחדש לטיפול' }); saveAndReopen(); });
+        bind('#mSwUndoBtn', () => { if (WF.undoLastTransition(tk)) saveAndReopen('↩️ הוחזר שלב אחורה'); });
+        bind('#mSwEditBtn', () => M.openNewScheduleSheet(tk.id));
+        bind('#mSwDelBtn', async () => {
+          if (!(await M.confirmSheet('מחיקת משימת לו״ז', `למחוק את "${tk.title}"?`, 'מחק', true))) return;
+          M.state.tasks = M.state.tasks.filter(x => x.id !== tk.id);
+          await M.saveBureauData({ tasks: M.state.tasks });
+          M.closeSheet();
+          M.toast('המשימה נמחקה');
           M.renderCurrentView();
         });
       }

@@ -843,7 +843,7 @@
               }).join('')}
             </div>
           </div>
-          ${links.length ? `<div><strong style="font-size:13.5px">🔗 קישורים משותפים (${links.length})</strong><div class="m-stack-sm" style="margin-top:6px">${links.slice(-10).map(u => `<a class="m-truncate" href="${M.esc(u)}" target="_blank" rel="noopener noreferrer">${M.esc(u)}</a>`).join('')}</div></div>` : ''}
+          ${links.length ? `<div><strong style="font-size:13.5px">🔗 קישורים משותפים (${links.length})</strong><div class="m-stack-sm" style="margin-top:6px">${links.slice(-10).map(u => { const safe = M.safeUrl(u); return safe ? `<a class="m-truncate" href="${M.esc(safe)}" target="_blank" rel="noopener noreferrer">${M.esc(u)}</a>` : ''; }).join('')}</div></div>` : ''}
         </div>`,
       onMount(body) {
         body.querySelector('#mChatExportBtn').addEventListener('click', () => {
@@ -1203,9 +1203,16 @@
             const avFile = body.querySelector('#mPaAvFile');
             avFile.addEventListener('change', () => {
               const f = avFile.files && avFile.files[0];
+              avFile.value = '';
               if (!f) return;
+              if (f.type && !f.type.startsWith('image/')) { M.toast('יש לבחור קובץ תמונה בלבד'); return; }
+              if (f.size > 8 * 1024 * 1024) { M.toast('התמונה גדולה מדי (מקסימום 8MB)'); return; }
               const img = new Image();
               const url = URL.createObjectURL(f);
+              img.onerror = () => {
+                URL.revokeObjectURL(url);
+                M.toast('לא ניתן לטעון קובץ תמונה זה');
+              };
               img.onload = async () => {
                 const c = document.createElement('canvas'); c.width = 160; c.height = 160;
                 const ctx = c.getContext('2d');
@@ -1320,7 +1327,7 @@
             render();
           }));
           body.querySelectorAll('[data-idea-del]').forEach(b => b.addEventListener('click', async () => {
-            if (!(await M.confirmSheet('למחוק פנייה זו?', 'מחק'))) return;
+            if (!(await M.confirmSheet('מחיקת פנייה', 'למחוק פנייה זו?', 'מחק', true))) return;
             await db.collection('site_ideas').doc(b.dataset.ideaDel).delete();
             render();
           }));
@@ -1473,7 +1480,7 @@
             render();
           }));
           body.querySelectorAll('[data-acc-del]').forEach(b => b.addEventListener('click', async () => {
-            if (!(await M.confirmSheet('להסיר גישה למשתמש זה?', 'הסר גישה'))) return;
+            if (!(await M.confirmSheet('הסרת גישה', 'להסיר גישה למשתמש זה?', 'הסר גישה', true))) return;
             await db.collection('access_requests').doc(b.dataset.accDel).delete();
             await cleanupRevokedPushTokens(b.dataset.accDel);
             M.toast('הגישה והתראות המשתמש הוסרו');

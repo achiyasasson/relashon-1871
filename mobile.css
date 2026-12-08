@@ -569,7 +569,7 @@ body.ops-mode .m-ops-hide { display: none !important; }
 
 /* Inputs & Forms */
 .m-form-stack { display: flex; flex-direction: column; gap: 12px; }
-.m-form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.m-form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 
 .m-field {
   display: flex;
@@ -823,7 +823,7 @@ html.dark .m-hero {
 
 .m-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .m-kpi {
@@ -1001,7 +1001,7 @@ html.dark .m-hero {
 
 .m-officer-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .m-officer-tile {
@@ -1029,7 +1029,7 @@ html.dark .m-hero {
 }
 .m-contact-actions {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 .m-contact-act {
@@ -2245,10 +2245,11 @@ html.dark .m-daily-task-card {
   z-index: 960;
   background: radial-gradient(circle at 50% 20%, #4c1d95 0%, #1e1b4b 50%, #090d1e 100%);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: calc(16px + var(--top-pad)) 16px calc(20px + var(--safe-bottom));
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .m-bday-canvas {
   position: absolute;
@@ -2293,6 +2294,7 @@ html.dark .m-daily-task-card {
 .m-bday-card {
   position: relative;
   z-index: 2;
+  margin: auto;
   width: 100%;
   max-width: 380px;
   background: rgba(15, 23, 42, 0.86);
@@ -2337,7 +2339,7 @@ html.dark .m-daily-task-card {
 /* ==================== QUICK STICKY NOTES (POST-IT) ==================== */
 .m-sticky-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .m-sticky-card {
@@ -2360,6 +2362,90 @@ html.dark .m-daily-task-card {
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
+}
+
+/* ==================== NEW SCHEDULE INVITATION WORKFLOW ==================== */
+.m-sw-card {
+  background: var(--surface);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  border-right: 4px solid #6366f1;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.m-sw-card.is-conflict {
+  border-color: rgba(244, 63, 94, 0.35);
+  border-right-color: #f43f5e;
+}
+.m-sw-card.done {
+  border-right-color: #10b981;
+  opacity: 0.8;
+}
+.m-sw-card-btn {
+  width: 100%;
+  text-align: right;
+  padding: 12px 13px;
+  display: block;
+}
+.m-sw-card-rsvp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 13px;
+  background: rgba(20, 184, 166, 0.08);
+  border-top: 1px solid var(--border);
+}
+.m-sw-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.m-sw-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(270deg, #6366f1, #8b5cf6);
+  transition: width 0.25s ease;
+}
+.m-sw-bar-fill.conflict {
+  background: linear-gradient(270deg, #f43f5e, #f59e0b);
+}
+.m-sw-bar-fill.done {
+  background: linear-gradient(270deg, #10b981, #14b8a6);
+}
+.m-sw-choice-card {
+  width: 100%;
+  text-align: right;
+  padding: 13px 14px;
+  border-radius: 15px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+}
+.m-sw-choice-card.green { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.08); }
+.m-sw-choice-card.red { border-color: rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.08); }
+.m-sw-choice-card.amber { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.08); }
+.m-sw-rsvp-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+}
+.m-sw-guest-list {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
 }
 
 /* Accessibility: keyboard focus rings & reduced motion */

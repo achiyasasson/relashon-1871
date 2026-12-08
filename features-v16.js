@@ -567,10 +567,13 @@
   // Inject Viewer "בקש שינוי סטטוס" OR Admin "שלח התראת Push לטלפון" bar into active RSVP card!
   function _injectViewerRsvpTrigger() {
     var rsvpCard = document.getElementById('rsvpActiveMeetingCard');
+    var oldVbtn = document.getElementById('v16ViewerReqRsvpBtn');
+    var oldAbar = document.getElementById('v16AdminPushRsvpBar');
     if (window.currentUserRole === 'admin') {
+      if (oldVbtn) oldVbtn.remove();
       window.renderAdminRsvpRequestsPanel();
       if (rsvpCard && typeof selectedRsvpEventId !== 'undefined' && selectedRsvpEventId) {
-        if (!document.getElementById('v16AdminPushRsvpBar')) {
+        if (!oldAbar) {
           var abar = document.createElement('div');
           abar.id = 'v16AdminPushRsvpBar';
           abar.className = 'mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap';
@@ -582,8 +585,11 @@
       }
       return;
     }
+    if (oldAbar) oldAbar.remove();
+    var oldApanel = document.getElementById('v16AdminRsvpReqPanel');
+    if (oldApanel) oldApanel.remove();
     if (rsvpCard && typeof selectedRsvpEventId !== 'undefined' && selectedRsvpEventId) {
-      if (!document.getElementById('v16ViewerReqRsvpBtn')) {
+      if (!oldVbtn) {
         var bar = document.createElement('div');
         bar.id = 'v16ViewerReqRsvpBtn';
         bar.className = 'mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap';
@@ -622,7 +628,7 @@
       (byDay[d] || (byDay[d] = [])).push(ev);
     });
 
-    var seniorRegex = /(מח״ט|מח"ט|סמח״ט|סמח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד)/g;
+    var seniorRegex = /(סמח״ט|סמח"ט|מח״ט|מח"ט|רמ״ט|רמ"ט|מג״ד|מג"ד)/g;
     var conflicts = [];
 
     Object.keys(byDay).sort().forEach(function (dayIso) {
@@ -1684,7 +1690,15 @@
 
   document.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Escape') return;
-    ['v16RsvpPushModal', 'v16RsvpReqModal', 'v16RequestAdminModal', 'globalQuickSearchModal'].forEach(function (id) {
+    var decModal = document.getElementById('rsvpDeclineReasonModal');
+    if (decModal && !decModal.classList.contains('hidden') && typeof window.closeRsvpDeclineReasonModal === 'function') {
+      window.closeRsvpDeclineReasonModal();
+    }
+    var reqModal = document.getElementById('rsvpChangeRequestModal');
+    if (reqModal && !reqModal.classList.contains('hidden') && typeof window.closeRsvpChangeRequestModal === 'function') {
+      window.closeRsvpChangeRequestModal();
+    }
+    ['v16RsvpPushModal', 'v16ConflictsModal', 'v16ReqAdminModal', 'globalQuickSearchModal'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
     });
@@ -1792,6 +1806,10 @@
     } else {
       if (_rsvpReqUnsub) { try { _rsvpReqUnsub(); } catch (e) {} _rsvpReqUnsub = null; }
       if (typeof accessRequestsUnsubscribe === 'function') { try { accessRequestsUnsubscribe(); } catch (e) {} }
+      ['v16AdminRsvpReqPanel', 'v16AdminPushRsvpBar'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.remove();
+      });
       if (!_isSuperAdmin()) {
         try { localStorage.removeItem('relashon_tasks'); } catch (e) {}
       }
