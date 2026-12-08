@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '18.10.0';
+  const APP_VERSION = '18.10.1';
   const CACHE_TTL_MS = 8 * 60 * 60 * 1000;
   const FCM_VAPID_KEY = 'BCidUjVH1FYcbgNWykvLZtHilnCeLJnYDyZYEEqoDRCnsW3_wGkT2FsLwpYRZXzQnbx8oYofM2gfPbcplMHPUYY';
   const FIREBASE_CONFIG = {

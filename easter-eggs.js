@@ -13,6 +13,7 @@
   var _audioCtx = null;
   var _tapCount = 0;
   var _tapTimer = null;
+  var _warmManualDay = false;
 
   function _isOpsMode() {
     return document.body && (document.body.classList.contains('ops-mode') || document.body.classList.contains('ops-mode-active'));
@@ -63,6 +64,8 @@
       '#r187WarmOverlay{position:fixed;inset:0;z-index:99990;pointer-events:none;background:rgba(255,158,44,0.14);mix-blend-mode:multiply;opacity:0;transition:opacity .35s ease}',
       'html.warm-night-mode #r187WarmOverlay{opacity:1}',
       'html.dark.warm-night-mode #r187WarmOverlay{background:rgba(245,158,11,0.12);mix-blend-mode:screen}',
+      '#r187WarmPill{position:fixed;bottom:82px;left:14px;z-index:99995;display:none;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;background:rgba(120,53,15,0.94);color:#fef3c7;border:1px solid #fbbf24;font-size:12px;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,0.38);cursor:pointer;backdrop-filter:blur(8px)}',
+      'html.warm-night-mode #r187WarmPill{display:inline-flex}',
 
       /* Tactical Radar 187 Mode */
       '#r187RadarHud{position:fixed;inset:0;z-index:99980;pointer-events:none;display:none;overflow:hidden}',
@@ -116,6 +119,20 @@
       w.id = 'r187WarmOverlay';
       w.setAttribute('aria-hidden', 'true');
       document.body.appendChild(w);
+    }
+    if (!document.getElementById('r187WarmPill')) {
+      var wp = document.createElement('button');
+      wp.id = 'r187WarmPill';
+      wp.type = 'button';
+      wp.setAttribute('aria-label', 'כבה תאורה חמה (מצב צהוב)');
+      wp.innerHTML = '<span>🕯️ תאורה חמה פעילה</span><span style="opacity:.85">• כבה ✕</span>';
+      wp.addEventListener('click', function () {
+        FX.toggleWarmNight(false);
+        if (window.M && typeof M.renderCurrentView === 'function') {
+          try { M.renderCurrentView(); } catch (e) {}
+        }
+      });
+      document.body.appendChild(wp);
     }
     if (!document.getElementById('r187RadarHud')) {
       var r = document.createElement('div');
@@ -400,23 +417,68 @@
       return document.documentElement.classList.contains('warm-night-mode');
     },
 
-    toggleWarmNight: function (force) {
+    toggleWarmNight: function (force, opts) {
       _ensureOverlays();
       var on = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('warm-night-mode');
       document.documentElement.classList.toggle('warm-night-mode', on);
-      try { localStorage.setItem('relashon_warm_night', on ? '1' : '0'); } catch (e) {}
-      _toast(on ? '🕯️ תאורה חמה לעיניים הופעלה (ינשוף לילה 🦉)' : 'תאורה חמה כובתה');
+      _warmManualDay = on && !FX.isNightOwlHour();
+      try {
+        if (on) localStorage.setItem('relashon_warm_night', '1');
+        else localStorage.removeItem('relashon_warm_night');
+      } catch (e) {}
+      _syncWarmUi();
+      if (!(opts && opts.silent)) {
+        _toast(on ? '🕯️ תאורה חמה לעיניים הופעלה (ניתן לכבות בכל רגע מהכפתור למטה)' : '☀️ תאורה חמה כובתה — צבעי האתר חזרו לרגיל');
+      }
       return on;
     }
   });
+
+  function _syncWarmUi() {
+    var on = FX.isWarmNightOn();
+    var ob = document.getElementById('r187DesktopOwlBtn');
+    if (ob) {
+      if (!on && !FX.isNightOwlHour()) {
+        ob.remove();
+      } else {
+        ob.textContent = on ? '🕯️ תאורה חמה פעילה • כבה ✕' : '🦉 ינשוף לילה • תאורה חמה';
+      }
+    }
+    var cb = document.getElementById('mPaWarm');
+    if (cb) cb.checked = on;
+  }
+
+  function _autoResetWarmIfDaytime() {
+    if (!FX.isNightOwlHour() && !_warmManualDay) {
+      var hadStorage = false;
+      try { hadStorage = localStorage.getItem('relashon_warm_night') === '1'; } catch (e) {}
+      if (FX.isWarmNightOn() || hadStorage) {
+        document.documentElement.classList.remove('warm-night-mode');
+        try { localStorage.removeItem('relashon_warm_night'); } catch (e) {}
+        _syncWarmUi();
+      }
+    }
+  }
 
   // ==================== AUTO-WIRING (5-TAP EMBLEM, DESKTOP CHAT, NIGHT OWL) ====================
   function _bootstrapFx() {
     _ensureOverlays();
     try {
-      if (localStorage.getItem('relashon_warm_night') === '1') document.documentElement.classList.add('warm-night-mode');
+      if (localStorage.getItem('relashon_warm_night') === '1') {
+        if (FX.isNightOwlHour()) {
+          document.documentElement.classList.add('warm-night-mode');
+        } else {
+          document.documentElement.classList.remove('warm-night-mode');
+          localStorage.removeItem('relashon_warm_night');
+        }
+      }
       if (localStorage.getItem('relashon_radar_187') === '1' && !_isOpsMode()) document.documentElement.classList.add('radar-187-mode');
     } catch (e) {}
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') _autoResetWarmIfDaytime();
+    });
+    setInterval(_autoResetWarmIfDaytime, 5 * 60 * 1000);
 
     // 5-tap secret emblem detector (works on both Mobile & Desktop!)
     document.addEventListener('click', function (ev) {
@@ -492,15 +554,15 @@
         };
       }
 
-      // Desktop Night Owl indicator next to greeting after 23:00
-      if (FX.isNightOwlHour()) {
+      // Desktop Night Owl indicator next to greeting after 23:00 (or whenever warm mode is active)
+      if (FX.isNightOwlHour() || FX.isWarmNightOn()) {
         var gr = document.getElementById('headerTypewriterGreeting');
         if (gr && gr.parentElement && !document.getElementById('r187DesktopOwlBtn')) {
           var ob = document.createElement('button');
           ob.id = 'r187DesktopOwlBtn';
           ob.type = 'button';
           ob.className = 'r187-owl-pill';
-          ob.textContent = '🦉 ינשוף לילה • תאורה חמה';
+          ob.textContent = FX.isWarmNightOn() ? '🕯️ תאורה חמה פעילה • כבה ✕' : '🦉 ינשוף לילה • תאורה חמה';
           ob.title = 'לחץ להפעלת/כיבוי תאורה חמה לעיניים בלילה';
           ob.onclick = function () { FX.toggleWarmNight(); };
           gr.parentElement.insertBefore(ob, gr.nextSibling);

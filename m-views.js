@@ -71,8 +71,9 @@
     const greetLine = isNightOwl
       ? window.RelashonFX.getNightOwlGreeting(firstName)
       : `${hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב'}, ${firstName} 👋`;
-    const owlBadge = isNightOwl
-      ? `<button type="button" class="r187-owl-pill m-ops-hide" id="mOvNightOwlBtn">🦉 ${window.RelashonFX.isWarmNightOn() ? 'תאורה חמה פעילה ✓' : 'תאורה חמה לעיניים'}</button>`
+    const isWarmOn = window.RelashonFX && typeof window.RelashonFX.isWarmNightOn === 'function' && window.RelashonFX.isWarmNightOn();
+    const owlBadge = (isNightOwl || isWarmOn)
+      ? `<button type="button" class="r187-owl-pill ${isWarmOn ? '' : 'm-ops-hide'}" id="mOvNightOwlBtn">${isWarmOn ? '🕯️ תאורה חמה פעילה • כבה ✕' : '🦉 תאורה חמה לעיניים'}</button>`
       : '';
 
     const todayEvs = s.events

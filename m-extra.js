@@ -1124,6 +1124,7 @@
             <button type="button" class="m-btn m-btn-primary m-btn-full" id="mPaSaveProf">💾 שמור פרופיל</button>
 
             <label class="m-check-row"><input type="checkbox" id="mPaDark" ${document.documentElement.classList.contains('dark') ? 'checked' : ''} /><span>🌙 מצב כהה</span></label>
+            <label class="m-check-row"><input type="checkbox" id="mPaWarm" ${window.RelashonFX && window.RelashonFX.isWarmNightOn() ? 'checked' : ''} /><span>🕯️ תאורה חמה לעיניים (מצב לילה)</span></label>
             <label class="m-check-row"><input type="checkbox" id="mPaNotif" ${notifOn ? 'checked' : ''} /><span>🔔 התראות חיות</span></label>
             <label class="m-check-row"><input type="checkbox" id="mPaMute" ${muted ? 'checked' : ''} /><span>🔇 השתק צלילים</span></label>
             <label class="m-check-row"><input type="checkbox" id="mPaTicker" ${localStorage.getItem('relashon_show_ticker') !== 'false' ? 'checked' : ''} /><span>📰 הצג פס עדכונים רץ במסך הבית</span></label>
@@ -1195,6 +1196,8 @@
               M.toast('הפרופיל עודכן ✓');
             });
             body.querySelector('#mPaDark').addEventListener('change', () => M.toggleDarkMode());
+            const paWarm = body.querySelector('#mPaWarm');
+            if (paWarm) paWarm.addEventListener('change', e => { if (window.RelashonFX) { window.RelashonFX.toggleWarmNight(e.target.checked); M.renderCurrentView(); } });
             body.querySelector('#mPaNotif').addEventListener('change', e => localStorage.setItem('relashon_notif_enabled', e.target.checked ? 'true' : 'false'));
             body.querySelector('#mPaMute').addEventListener('change', e => localStorage.setItem('relashon_sound_muted', e.target.checked ? 'true' : 'false'));
             body.querySelector('#mPaTicker').addEventListener('change', e => { localStorage.setItem('relashon_show_ticker', e.target.checked ? 'true' : 'false'); M.renderCurrentView(); });
