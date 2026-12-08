@@ -56,6 +56,7 @@
       events: [],
       rsvpOverrides: {},
       tasks: [],
+      openSchedules: [],
       customTemplates: [],
       rsvpChangeRequests: [],
       siteIdeas: [],
@@ -771,7 +772,10 @@
       operationalMode: !!s.operationalMode,
       contacts: pubContacts,
       events: pubEvents,
-      rsvpOverrides: pubOverrides
+      rsvpOverrides: pubOverrides,
+      openSchedules: window.RelashonScheduleWF && typeof window.RelashonScheduleWF.buildPublicOpenSchedules === 'function'
+        ? window.RelashonScheduleWF.buildPublicOpenSchedules(s.tasks)
+        : []
     };
     if (s.isSuperAdmin) {
       const syncCand = s.cloudUrl || s.viewerSyncUrl || '';
@@ -1365,7 +1369,8 @@
         contacts: M.state.contacts,
         events: M.state.events,
         rsvpOverrides: M.state.rsvpOverrides,
-        tasks: M.state.role === 'admin' ? M.state.tasks : []
+        tasks: M.state.role === 'admin' ? M.state.tasks : [],
+        openSchedules: M.state.openSchedules || []
       };
       localStorage.setItem('relashon_m_cache_v17', JSON.stringify(payload));
     } catch (e) {}
@@ -1387,6 +1392,7 @@
       if (Array.isArray(d.events)) M.state.events = d.events;
       if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
       if (Array.isArray(d.tasks) && M.state.role === 'admin') M.state.tasks = d.tasks;
+      if (Array.isArray(d.openSchedules)) M.state.openSchedules = d.openSchedules;
       if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
       M.state.lastSyncedAt = d.savedAt || '';
       M.bumpDataVersion();
@@ -1402,8 +1408,8 @@
     M.cacheLocally();
     try {
       await db.collection('bureau_data').doc('state_187').set(update, { merge: true });
-      // Keep sanitized viewer mirror fresh whenever contacts/events/rsvpOverrides/operationalMode/cloudUrl change
-      if ('contacts' in partial || 'events' in partial || 'rsvpOverrides' in partial || 'operationalMode' in partial || 'cloudUrl' in partial) {
+      // Keep sanitized viewer mirror fresh whenever contacts/events/rsvpOverrides/tasks/operationalMode/cloudUrl change
+      if ('contacts' in partial || 'events' in partial || 'rsvpOverrides' in partial || 'tasks' in partial || 'operationalMode' in partial || 'cloudUrl' in partial) {
         await db.collection('public_view').doc('state_187').set(M.buildPublicViewerMirror(), { merge: true });
       }
     } catch (e) {
@@ -1540,6 +1546,7 @@
       if (Array.isArray(d.events)) M.state.events = d.events;
       if (d.rsvpOverrides) M.state.rsvpOverrides = d.rsvpOverrides;
       if (isAdmin && Array.isArray(d.tasks)) M.state.tasks = d.tasks;
+      if (!isAdmin && Array.isArray(d.openSchedules)) M.state.openSchedules = d.openSchedules;
       if (isAdmin && Array.isArray(d.customTemplates)) M.state.customTemplates = d.customTemplates;
       if (typeof d.operationalMode === 'boolean') M.applyOpsModeUI(d.operationalMode);
       M.state.lastSyncedAt = d.lastUpdated || new Date().toISOString();

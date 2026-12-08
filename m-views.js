@@ -188,6 +188,42 @@
             <strong style="font-size:14.5px">${M.esc(activeDailyToday[0].title)}</strong>
           </button>` : ''}
 
+        <!-- Viewer Open Schedules In Progress (Read-Only) -->
+        ${!isAdmin ? (() => {
+          const WF = window.RelashonScheduleWF;
+          if (!WF) return '';
+          const openList = (Array.isArray(s.openSchedules) && s.openSchedules.length)
+            ? s.openSchedules
+            : (s.isSuperAdmin ? WF.buildPublicOpenSchedules(s.tasks) : []);
+          return `
+            <section class="m-card m-stack-sm">
+              <div class="m-card-header" style="margin-bottom:4px">
+                <h2 class="m-section-title">📅 לו״זים פתוחים בטיפול (${openList.length})</h2>
+                <span class="m-tag m-tag-blue">👁️ סטטוס חי</span>
+              </div>
+              ${openList.length ? `<div class="m-stack-sm">${openList.map((it, idx) => {
+                const meta = WF.getStageMeta(it.stage);
+                const pct = WF.computeProgress({ stage: it.stage });
+                const isConflict = meta.branch === 'conflict';
+                return `
+                  <button type="button" class="m-sw-card ${isConflict ? 'is-conflict' : ''}" style="text-align:right;width:100%" data-vsw-idx="${idx}">
+                    <div class="m-sw-card-btn">
+                      <div class="m-row-wrap" style="gap:5px;margin-bottom:4px">
+                        <span class="m-tag ${isConflict ? 'm-tag-red' : 'm-tag-blue'}">${meta.icon} ${M.esc(meta.title)}</span>
+                        ${it.round > 1 ? `<span class="m-tag m-tag-amber">🔁 סבב ${it.round}</span>` : ''}
+                      </div>
+                      <div class="m-task-title" style="margin:0 0 3px">${M.esc(it.title)}</div>
+                      <div class="m-subtle" style="margin-bottom:7px">
+                        ${it.targetOfficer ? `🎖️ ${M.esc(it.targetOfficer)}` : ''}${it.proposedDate ? ` • 📅 ${M.esc(WF.formatDateShort(it.proposedDate))} ${M.esc(it.proposedStartTime || '')}` : ''}${it.location ? ` • 📍 ${M.esc(it.location)}` : ''}
+                      </div>
+                      <div class="m-sw-bar"><div class="m-sw-bar-fill ${isConflict ? 'conflict' : ''}" style="width:${pct}%"></div></div>
+                    </div>
+                  </button>`;
+              }).join('')}</div>`
+              : `<div class="m-subtle" style="text-align:center;padding:8px 0">🎉 אין כרגע לו״זים פתוחים בטיפול — הכל מתואם!</div>`}
+            </section>`;
+        })() : ''}
+
         <!-- Today's Agenda -->
         <section class="m-card">
           <div class="m-card-header">
@@ -253,6 +289,61 @@
     if (nextRsvp && nextMeeting) nextRsvp.addEventListener('click', () => { s.rsvpEventId = nextMeeting.id; M.switchTab('rsvp'); });
     const bdayCard = main.querySelector('#mOvBdayCard');
     if (bdayCard && nextBday) bdayCard.addEventListener('click', () => M.openBirthdayModal && M.openBirthdayModal(nextBday));
+
+    // Viewer Read-Only Open Schedule Details Sheet
+    main.querySelectorAll('[data-vsw-idx]').forEach(b => b.addEventListener('click', () => {
+      const WF = window.RelashonScheduleWF;
+      if (!WF) return;
+      const openList = (Array.isArray(s.openSchedules) && s.openSchedules.length)
+        ? s.openSchedules
+        : (s.isSuperAdmin ? WF.buildPublicOpenSchedules(s.tasks) : []);
+      const it = openList[Number(b.dataset.vswIdx)];
+      if (!it) return;
+      const meta = WF.getStageMeta(it.stage);
+      const curNum = meta.num;
+      const isConflict = meta.branch === 'conflict';
+      const linkedEv = it.linkedEventId ? s.events.find(e => e && e.id === it.linkedEventId) : null;
+      M.openSheet({
+        title: `📅 ${it.title}`,
+        sub: `👁️ מעקב שלבים (צפייה בלבד) • ${it.targetOfficer || ''}`,
+        html: `
+          <div class="m-stack">
+            <div class="m-card m-card-tight m-stack-sm">
+              <div class="m-row-wrap" style="gap:5px">
+                <span class="m-tag ${isConflict ? 'm-tag-red' : 'm-tag-blue'}">${meta.icon} ${M.esc(meta.title)}</span>
+                ${it.round > 1 ? `<span class="m-tag m-tag-amber">🔁 סבב ${it.round}</span>` : ''}
+              </div>
+              ${it.proposedDate ? `<div class="m-subtle">📅 ${M.esc(WF.formatDateHe(it.proposedDate))}${it.proposedStartTime ? ` • ⏰ ${M.esc(it.proposedStartTime)}–${M.esc(it.proposedEndTime || '')}` : ''}</div>` : ''}
+              ${it.location ? `<div class="m-subtle">📍 ${M.esc(it.location)}</div>` : ''}
+              ${it.source ? `<div class="m-subtle">📨 גורם מזמן: ${M.esc(it.source)}</div>` : ''}
+            </div>
+            <div class="m-card m-card-tight m-stack-sm">
+              <strong style="font-size:13px">מסלול השלבים:</strong>
+              ${WF.MAIN_STEP_IDS.map((sid, idx) => {
+                const sm = WF.STAGES[sid];
+                const stepNum = idx + 1;
+                const active = sid === it.stage || (sid === 'approval_decision' && isConflict);
+                const done = stepNum < curNum;
+                const lbl = (sid === 'approval_decision' && isConflict) ? meta.title : sm.title;
+                return `<div class="m-row" style="gap:8px;padding:6px 8px;border-radius:10px;background:${active ? (isConflict ? 'rgba(244,63,94,0.12)' : 'rgba(99,102,241,0.12)') : 'transparent'}">
+                  <span style="font-size:15px">${done ? '✅' : active ? meta.icon : '⚪'}</span>
+                  <span style="font-size:13px;font-weight:${active ? '800' : done ? '700' : '500'};opacity:${done || active ? '1' : '0.55'}">${M.esc(lbl)}</span>
+                </div>`;
+              }).join('')}
+            </div>
+            ${linkedEv ? `<button type="button" class="m-btn m-btn-primary m-btn-full" id="mVswGoRsvp">🔗 צפה בדיון בעמודת אישורי הגעה</button>` : ''}
+          </div>`,
+        onMount(body) {
+          const go = body.querySelector('#mVswGoRsvp');
+          if (go && linkedEv) go.addEventListener('click', () => {
+            M.closeSheet();
+            M.state.rsvpMode = 'meetings';
+            M.state.rsvpEventId = linkedEv.id;
+            M.switchTab('rsvp');
+          });
+        }
+      });
+    }));
   };
 
   // ==================== 2. CALENDAR TAB ====================

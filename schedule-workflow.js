@@ -367,6 +367,38 @@
     }) || null;
   }
 
+  // Strictly redacted read-only projection for Approved Viewers (public_view/state_187.openSchedules)
+  function buildPublicOpenSchedules(tasksList) {
+    if (!Array.isArray(tasksList)) return [];
+    var closedRe = /(אישי|פרטי|סגור|רפואי|רופא|חסוי)/;
+    var out = [];
+    for (var i = 0; i < tasksList.length && out.length < 150; i++) {
+      var tk = tasksList[i];
+      if (!isScheduleTask(tk) || tk.completed) continue;
+      var wf = ensureWorkflow(tk);
+      if (wf.stage === 'done' || wf.stage === 'declined_closed') continue;
+      var rawTitle = _norm(tk.title) || 'זימון בטיפול';
+      var isClosed = closedRe.test(rawTitle);
+      var lastHist = Array.isArray(wf.history) && wf.history.length ? wf.history[wf.history.length - 1] : null;
+      out.push({
+        id: String(tk.id || ''),
+        title: isClosed ? 'לו״ז סגור בטיפול' : rawTitle.slice(0, 160),
+        priority: String(tk.priority || 'normal').slice(0, 20),
+        stage: String(wf.stage || 'sent_for_approval').slice(0, 40),
+        round: Number(wf.round) > 1 ? Number(wf.round) : 1,
+        targetOfficer: _norm(wf.targetOfficer).slice(0, 80),
+        proposedDate: _norm(wf.proposedDate).slice(0, 20),
+        proposedStartTime: _norm(wf.proposedStartTime).slice(0, 10),
+        proposedEndTime: _norm(wf.proposedEndTime).slice(0, 10),
+        location: isClosed ? '' : _norm(wf.location).slice(0, 120),
+        source: isClosed ? '' : _norm(wf.source).slice(0, 80),
+        linkedEventId: _norm(wf.linkedEventId).slice(0, 160),
+        updatedAt: String((lastHist && lastHist.ts) || tk.createdAt || new Date().toISOString()).slice(0, 40)
+      });
+    }
+    return out;
+  }
+
   function buildWhatsAppMessage(kind, tk, extra) {
     var wf = ensureWorkflow(tk);
     var hoursStr = (wf.proposedStartTime || '10:00') + (wf.proposedEndTime ? ('–' + wf.proposedEndTime) : '');
@@ -481,6 +513,7 @@
     findKamsachitDeputy: findKamsachitDeputy,
     isMagad72Officer: isMagad72Officer,
     findShalisha72: findShalisha72,
+    buildPublicOpenSchedules: buildPublicOpenSchedules,
     buildWhatsAppMessage: buildWhatsAppMessage,
     formatDateHe: formatDateHe,
     formatDateShort: formatDateShort,
@@ -2134,6 +2167,141 @@
   };
 
   /* --------------------------------------------------------------------------
+   * E2. READ-ONLY VIEWER OPEN SCHEDULES TRACKER (Desktop Overview)
+   * -------------------------------------------------------------------------- */
+  var _viewerSwFilter = 'all';
+
+  function _getViewerOpenSchedulesList() {
+    if (Array.isArray(window.__viewerOpenSchedules) && window.__viewerOpenSchedules.length) {
+      return window.__viewerOpenSchedules;
+    }
+    try {
+      var cached = typeof safeStorageGet === 'function' ? safeStorageGet('relashon_viewer_open_schedules') : localStorage.getItem('relashon_viewer_open_schedules');
+      if (cached) {
+        var parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length) return parsed;
+      }
+    } catch (e) {}
+    // Super-Admin previewing viewer mode: project live from in-memory tasks
+    if (window.__isRelashonSuperAdmin) {
+      return buildPublicOpenSchedules(_getTasksArr());
+    }
+    return [];
+  }
+
+  window.setViewerSwFilter = function (f) {
+    _viewerSwFilter = f || 'all';
+    window.renderViewerOpenSchedules();
+  };
+
+  window.renderViewerOpenSchedules = function () {
+    var ov = document.getElementById('tabContentOverview');
+    if (!ov) return;
+    var existing = document.getElementById('swViewerOverviewSection');
+    if (window.currentUserRole !== 'viewer') {
+      if (existing) existing.remove();
+      return;
+    }
+
+    var list = _getViewerOpenSchedulesList();
+    if (!existing) {
+      existing = document.createElement('section');
+      existing.id = 'swViewerOverviewSection';
+      existing.className = 'card-luxury rounded-3xl p-4 sm:p-5 border border-indigo-200/80 dark:border-indigo-900/60 bg-gradient-to-b from-indigo-50/45 via-white to-white dark:from-indigo-950/25 dark:via-slate-900 dark:to-slate-900 shadow-sm space-y-4';
+      var hero = document.getElementById('yonatanHeroCard');
+      if (hero && hero.parentNode === ov) {
+        ov.insertBefore(existing, hero.nextSibling);
+      } else {
+        ov.insertBefore(existing, ov.firstChild);
+      }
+    }
+
+    var filtered = list.filter(function (item) {
+      var st = item.stage || 'sent_for_approval';
+      if (_viewerSwFilter === 'approval') return st === 'received' || st === 'sent_for_approval' || st === 'approval_decision';
+      if (_viewerSwFilter === 'conflict') return st === 'conflict_choice' || st === 'reschedule_attempt' || st === 'cannot_move_consult';
+      if (_viewerSwFilter === 'calendar') return st === 'add_to_calendar' || st === 'send_invites';
+      if (_viewerSwFilter === 'rsvp') return st === 'rsvp_followup';
+      return true;
+    });
+
+    function vPill(id, lbl) {
+      var act = _viewerSwFilter === id;
+      return '<button type="button" onclick="setViewerSwFilter(\'' + id + '\')" class="px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer whitespace-nowrap ' +
+        (act ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-400') + '">' + lbl + '</button>';
+    }
+
+    var eventsList = _getEventsArr();
+    var cardsHtml = filtered.length
+      ? '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">' +
+          filtered.map(function (item) {
+            var meta = getStageMeta(item.stage);
+            var pct = computeProgress({ stage: item.stage });
+            var isConflict = meta.branch === 'conflict';
+            var linkedEv = item.linkedEventId ? eventsList.find(function (e) { return e && e.id === item.linkedEventId; }) : null;
+            var rsvpLine = '';
+            if (linkedEv && typeof unifyAttendees === 'function') {
+              var atts = unifyAttendees(linkedEv.attendees);
+              if (atts.length) {
+                var acc = atts.filter(function (a) { return String(a.responseStatus || '').toLowerCase() === 'accepted'; }).length;
+                var pend = atts.filter(function (a) { var s = String(a.responseStatus || 'needsAction').toLowerCase(); return s !== 'accepted' && s !== 'declined' && s !== 'tentative'; }).length;
+                rsvpLine = '<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/60 text-[11px]">' +
+                  '<span class="font-bold text-teal-900 dark:text-teal-200">👥 אישורי הגעה: ✓' + acc + ' • ⏳' + pend + '</span>' +
+                  '<button type="button" onclick="swJumpToRsvpTab(\'' + _esc(linkedEv.id) + '\')" class="font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer shrink-0">צפה ◀</button>' +
+                '</div>';
+              }
+            }
+            var borderCls = isConflict
+              ? 'border-r-4 border-r-rose-500 border-rose-200/80 dark:border-rose-900/60'
+              : 'border-r-4 border-r-indigo-500 border-indigo-200/70 dark:border-indigo-900/60';
+
+            return '<div class="rounded-2xl p-3.5 bg-white dark:bg-slate-900/90 border ' + borderCls + ' shadow-sm space-y-2.5">' +
+              '<div class="flex items-center gap-1.5 flex-wrap">' +
+                '<span class="px-2 py-0.5 rounded-full text-[10px] font-black border ' + _stageColorClasses(meta.color) + '">' + meta.icon + ' ' + _esc(meta.title) + '</span>' +
+                (item.round > 1 ? '<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">🔁 סבב ' + item.round + '</span>' : '') +
+                (item.priority === 'urgent' ? '<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">🔴 דחוף</span>' : '') +
+              '</div>' +
+              '<h4 class="font-black text-sm text-slate-900 dark:text-white leading-snug">' + _esc(item.title) + '</h4>' +
+              '<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">' +
+                (item.targetOfficer ? '<span class="font-bold">🎖️ ' + _esc(item.targetOfficer) + '</span>' : '') +
+                (item.proposedDate ? '<span>📅 ' + _esc(formatDateShort(item.proposedDate)) + (item.proposedStartTime ? (' ' + _esc(item.proposedStartTime)) : '') + '</span>' : '') +
+                (item.location ? '<span>📍 ' + _esc(item.location) + '</span>' : '') +
+              '</div>' +
+              '<div class="pt-1">' + _renderStepperStrip({ stage: item.stage }) + '</div>' +
+              '<div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">' +
+                '<div class="h-full rounded-full ' + (isConflict ? 'bg-rose-500' : 'bg-indigo-500') + '" style="width:' + pct + '%"></div>' +
+              '</div>' +
+              rsvpLine +
+            '</div>';
+          }).join('') +
+        '</div>'
+      : '<div class="p-6 text-center rounded-2xl bg-white/70 dark:bg-slate-900/50 border border-dashed border-indigo-200 dark:border-indigo-900 text-xs text-slate-500 dark:text-slate-400">' +
+          (list.length ? 'אין לו״זים פתוחים בסינון זה כרגע.' : '🎉 אין כרגע לו״זים פתוחים בטיפול — הכל מתואם!') +
+        '</div>';
+
+    existing.innerHTML =
+      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
+        '<div class="space-y-0.5">' +
+          '<div class="flex items-center gap-2 flex-wrap">' +
+            '<h3 class="font-black text-base text-indigo-950 dark:text-indigo-100">📅 לו״זים פתוחים בטיפול (' + list.length + ')</h3>' +
+            '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">👁️ מעקב סטטוס חי</span>' +
+          '</div>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400">תמונת מצב חיה של זימונים שנמצאים כעת בתיאום לשכת החטיבה ובאיזה שלב הם נמצאים</p>' +
+        '</div>' +
+        (list.length
+          ? '<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">' +
+              vPill('all', 'הכל (' + list.length + ')') +
+              vPill('approval', '📤 בדיקת אישור') +
+              vPill('conflict', '🔀 הזזה / בכיר') +
+              vPill('calendar', '📅 יומן וזימונים') +
+              vPill('rsvp', '👥 אישורי הגעה') +
+            '</div>'
+          : '') +
+      '</div>' +
+      cardsHtml;
+  };
+
+  /* --------------------------------------------------------------------------
    * F. SAFE HOOK INSTALLATION ON DESKTOP APP.JS FUNCTIONS
    * -------------------------------------------------------------------------- */
   function _installDesktopHooks() {
@@ -2319,6 +2487,25 @@
         return r;
       };
     }
+
+    // 4c. Hook overview & role updates so Viewer Open Schedules Tracker always renders live
+    if (typeof window.renderOverviewCalendarWidgets === 'function') {
+      var origRenderOv = window.renderOverviewCalendarWidgets;
+      window.renderOverviewCalendarWidgets = function () {
+        var r = origRenderOv.apply(this, arguments);
+        try { window.renderViewerOpenSchedules(); } catch (e) {}
+        return r;
+      };
+    }
+    if (typeof window.switchTab === 'function') {
+      var origSwitchTab = window.switchTab;
+      window.switchTab = function () {
+        var r = origSwitchTab.apply(this, arguments);
+        try { window.renderViewerOpenSchedules(); } catch (e) {}
+        return r;
+      };
+    }
+    setTimeout(function () { try { window.renderViewerOpenSchedules(); } catch (e) {} }, 900);
 
     // 5. Escape key closes workflow modals
     document.addEventListener('keydown', function (ev) {
