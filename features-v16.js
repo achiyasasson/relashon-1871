@@ -1832,6 +1832,7 @@
 
     _injectHeaderControls();
     _syncDesktopRoleControls();
+    if (typeof window.renderViewerOpenSchedules === 'function') window.renderViewerOpenSchedules();
     setTimeout(_injectViewerRsvpTrigger, 120);
     if (silentToast) _toast(silentToast, 'info');
   }

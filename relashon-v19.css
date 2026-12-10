@@ -1,0 +1,819 @@
+/* ==========================================================================
+   Relashon 187 — Desktop v19.0.0 Unified Visual Layer
+   Reads 100% of numbers, radii, typography & colors from ./theme.css.
+   Zero AI gradients, zero neon glows, zero glass blur on cards,
+   strict 1px border separation (shadow ONLY on Level-2 floating overlays).
+   6-Reference Synthesis:
+     1. WhatsApp  -> Warm linen light canvas (#F6F4EF), crisp white surfaces, green messaging actions
+     2. Framer    -> Crisp dark mode (#0B0D11), sharp 1px borders, clean Auth & Bento sidebar
+     3. Notion    -> 3px right-side pastel event bars, clean schedule grid
+     4. Sunsama   -> Single focal point (Next Briefing), thin RTL progress, calm tasks
+     5. Connecteam-> Clean RSVP summary & 56px uniform directory/attendee rows
+     6. Frankli   -> Matte pastel sticky notes & birthday card with tonal ink
+   ========================================================================== */
+
+/* ==================== 1. BASE CANVAS & TYPOGRAPHY (Rules 12, 13, 15, 19) ==================== */
+body::before {
+  display: none !important; /* Kill legacy 6-color AI rainbow top ribbon */
+}
+
+.ambient-bg,
+.orb-1,
+.orb-2,
+.orb-3,
+#darkCursorLantern,
+#headerSkyAmbience {
+  display: none !important; /* Kill AI blur orbs, cursor lantern & sky stars */
+}
+
+body,
+html:not(.dark) body,
+html.dark body {
+  background-color: var(--bg) !important;
+  background-image: none !important;
+  color: var(--text) !important;
+  font-family: var(--font-body) !important;
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, .font-display, .font-heading {
+  font-family: var(--font-display) !important;
+  letter-spacing: -0.015em;
+}
+
+/* Rule 13: Never render unreadable 10px/11px text */
+.text-\[10px\],
+.text-\[11px\] {
+  font-size: var(--text-xs) !important;
+  line-height: 1.4 !important;
+}
+
+/* Rule 19: Kill gratuitous load-in stagger, bounce, float, ping, sheen animations */
+#tabContentOverview .grid > .card-luxury,
+#tabContentOverview:not(.hidden),
+#tabContentCalendar:not(.hidden),
+#tabContentRsvp:not(.hidden),
+#tabContentPhonebook:not(.hidden),
+#tabContentTasks:not(.hidden),
+#tabContentTemplates:not(.hidden),
+#tabContentOverview > .card-luxury:first-child img[alt*="סמל"],
+#overviewNextBirthdayCard i[data-lucide="cake"],
+#overviewNextBirthdayCard svg,
+.emblem-pulse-box,
+.animate-bounce,
+.animate-ping {
+  animation: none !important;
+}
+
+#tabContentOverview > .card-luxury:first-child::before,
+#yonatanHeroCard::before,
+#yonatanHeroCard::after {
+  display: none !important; /* Kill animated heroSheen, rainbow bar & dot noise */
+}
+
+/* ==================== 2. AUTH / LOCK SCREEN (Framer Precision — Rules 6, 9, 14, 15) ==================== */
+#tacticalLockScreen,
+html:not(.dark) #tacticalLockScreen,
+html.dark #tacticalLockScreen {
+  background: var(--bg) !important;
+  background-color: var(--bg) !important;
+  background-image: none !important;
+  color: var(--text) !important;
+}
+
+#tacticalLockScreen .auth-card,
+html:not(.dark) #tacticalLockScreen .auth-card,
+html.dark #tacticalLockScreen .auth-card {
+  background: var(--surface) !important;
+  background-color: var(--surface) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow-md) !important;
+  color: var(--text) !important;
+  padding: var(--space-6) !important;
+  max-width: 420px !important;
+}
+
+/* Defeat legacy custom.css 4px rainbow bar rule on .auth-card > div:first-child */
+#tacticalLockScreen .auth-card > div:first-child,
+html:not(.dark) #tacticalLockScreen .auth-card > div:first-child,
+html.dark #tacticalLockScreen .auth-card > div:first-child {
+  height: auto !important;
+  min-height: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+}
+
+#tacticalLockScreen .auth-card h2 {
+  color: var(--text) !important;
+  font-size: var(--text-h1) !important;
+  font-weight: var(--fw-bold) !important;
+}
+
+#tacticalLockScreen .auth-card p {
+  color: var(--text-secondary) !important;
+}
+
+#tacticalLockScreen .lock-crest-pedestal {
+  background: var(--primary-soft) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: none !important;
+}
+
+#tacticalLockScreen .emblem-click-callout {
+  background: var(--surface-sub) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-pill) !important;
+  box-shadow: none !important;
+  font-size: var(--text-xs) !important;
+  font-weight: var(--fw-semibold) !important;
+  padding: 6px 12px !important;
+}
+
+#tacticalLockScreen .emblem-click-callout:hover {
+  background: var(--primary-soft) !important;
+  color: var(--primary) !important;
+  border-color: var(--primary) !important;
+}
+
+#tacticalLockScreen #authButtonsContainer > button:first-child {
+  height: var(--h-control) !important;
+  background: var(--primary) !important;
+  background-image: none !important;
+  color: var(--on-primary) !important;
+  border: 1px solid var(--primary) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+  font-size: var(--text-body) !important;
+  font-weight: var(--fw-semibold) !important;
+}
+
+#tacticalLockScreen #authButtonsContainer > button:first-child:hover {
+  background: var(--primary-hover) !important;
+}
+
+#tacticalLockScreen #authButtonsContainer > button:nth-child(2) {
+  height: var(--h-control) !important;
+  background: var(--surface-sub) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  font-size: var(--text-sm) !important;
+  font-weight: var(--fw-semibold) !important;
+}
+
+#tacticalLockScreen #authButtonsContainer > button:nth-child(2):hover {
+  border-color: var(--border-strong) !important;
+}
+
+#tacticalLockScreen input[type="email"],
+#tacticalLockScreen input[type="password"],
+#tacticalLockScreen input[type="text"] {
+  height: var(--h-control) !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-input) !important;
+  font-size: var(--text-body) !important;
+}
+
+#tacticalLockScreen input::placeholder {
+  color: var(--text-secondary) !important;
+}
+
+#tacticalLockScreen #emailLoginForm button[type="submit"] {
+  height: var(--h-control) !important;
+  background: var(--primary) !important;
+  background-image: none !important;
+  color: var(--on-primary) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+  font-size: var(--text-sm) !important;
+  font-weight: var(--fw-semibold) !important;
+}
+
+#tacticalLockScreen #authPendingBox {
+  background: var(--warning-soft) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  color: var(--text) !important;
+}
+
+#tacticalLockScreen #authPendingTitle {
+  color: var(--warning) !important;
+}
+
+#tacticalLockScreen #authPendingEmail {
+  color: var(--text) !important;
+}
+
+#tacticalLockScreen #authPendingBox button[onclick*="recheckViewerApproval"] {
+  height: var(--h-control) !important;
+  background: var(--primary) !important;
+  color: var(--on-primary) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+}
+
+#tacticalLockScreen #authPendingBox button[onclick*="signOutPendingUser"] {
+  height: var(--h-control) !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+}
+
+#tacticalLockScreen #lockScreenError {
+  background: var(--error-soft) !important;
+  border: 1px solid var(--error) !important;
+  color: var(--error) !important;
+  border-radius: var(--r-input) !important;
+}
+
+/* ==================== 3. SIDEBAR & TOP HEADER (Framer + Notion Clean Chrome) ==================== */
+#bentoSidebar,
+html.dark #bentoSidebar {
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: none !important;
+  padding: var(--space-4) !important;
+}
+
+#bentoSidebar [onclick*="openEmblemModal"] {
+  background: var(--primary-soft) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+}
+
+#bentoSidebar #mainNavTabsBar {
+  gap: var(--space-1) !important;
+}
+
+#bentoSidebar #mainNavTabsBar button {
+  min-height: var(--touch-min) !important;
+  padding: 0 var(--space-3) !important;
+  border-radius: var(--r-btn) !important;
+  font-size: var(--text-sm) !important;
+  font-weight: var(--fw-semibold) !important;
+  color: var(--text-secondary) !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 1px solid transparent !important;
+}
+
+#bentoSidebar #mainNavTabsBar button:hover {
+  background: var(--surface-sub) !important;
+  color: var(--text) !important;
+}
+
+/* Active sidebar tab (JS applies bg-gradient-to-l or text-white on active tab) */
+#bentoSidebar #mainNavTabsBar button.bg-gradient-to-l,
+#bentoSidebar #mainNavTabsBar button.text-white,
+#bentoSidebar #mainNavTabsBar button.is-active {
+  background: var(--primary-soft) !important;
+  background-image: none !important;
+  color: var(--primary) !important;
+  font-weight: var(--fw-bold) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+#bentoSidebar #mainNavTabsBar button.bg-gradient-to-l svg,
+#bentoSidebar #mainNavTabsBar button.text-white svg {
+  color: var(--primary) !important;
+}
+
+#bentoSidebar #liveClockWidget,
+#bentoSidebar #cloudSyncNavBadge {
+  background: var(--surface-sub) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  color: var(--text) !important;
+  min-height: var(--touch-min);
+}
+
+#bentoSidebar #cloudSyncNavBadge {
+  color: var(--success) !important;
+  background: var(--success-soft) !important;
+  border-color: transparent !important;
+}
+
+#bentoTopHeader,
+html.dark #bentoTopHeader {
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: none !important;
+  min-height: var(--header-h);
+  padding: var(--space-2) var(--space-4) !important;
+}
+
+#bentoTopHeader button {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+}
+
+#bentoTopHeader #hamburgerMenuBtn,
+#bentoTopHeader #navNotificationBtn,
+#bentoTopHeader button[onclick*="toggleDarkMode"] {
+  background: var(--surface-sub) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text) !important;
+}
+
+#bentoTopHeader #hamburgerMenuBtn:hover,
+#bentoTopHeader #navNotificationBtn:hover,
+#bentoTopHeader button[onclick*="toggleDarkMode"]:hover {
+  border-color: var(--border-strong) !important;
+}
+
+#bentoTopHeader #adminAccessBtn {
+  background: var(--primary) !important;
+  color: var(--on-primary) !important;
+  border: 1px solid var(--primary) !important;
+}
+
+#bentoTopHeader #viewerLiveRefreshBtn {
+  background: var(--success) !important;
+  color: #FFFFFF !important;
+}
+
+#bentoTopHeader #headerTypewriterGreeting {
+  background: var(--primary-soft) !important;
+  color: var(--primary) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--r-badge) !important;
+  font-size: var(--text-xs) !important;
+  font-weight: var(--fw-bold) !important;
+}
+
+/* Lamp cord kept 100% functional, styled cleanly without harsh neon glow */
+html:not(.dark) .lamp-bulb-body {
+  fill: #D97706 !important;
+  stroke: #92400E !important;
+  filter: none !important;
+}
+html.dark .lamp-bulb-body {
+  fill: #E05A4D !important;
+  stroke: #F28B80 !important;
+  filter: none !important;
+}
+html:not(.dark) .lamp-cord-line,
+html:not(.dark) .lamp-cord-beads { stroke: #78716C !important; }
+html.dark .lamp-cord-line,
+html.dark .lamp-cord-beads { stroke: #64748B !important; }
+
+/* Compact tablet nav bar */
+#v16CompactNavBar .v16-compact-tab {
+  min-height: var(--touch-min) !important;
+  background: var(--surface) !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+}
+#v16CompactNavBar .v16-compact-tab.is-active {
+  background: var(--primary) !important;
+  background-image: none !important;
+  color: var(--on-primary) !important;
+  border-color: var(--primary) !important;
+  box-shadow: none !important;
+}
+
+/* ==================== 4. UNIFIED CARDS, SURFACES & KILL ALL NEON HALOS (Rules 16, 17) ==================== */
+.card-luxury,
+html.dark .card-luxury,
+.ew-inline-kpis,
+.ew-frameless-agenda {
+  background: var(--surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.card-luxury:hover,
+html.dark .card-luxury:hover {
+  transform: none !important;
+  box-shadow: none !important;
+  border-color: var(--border-strong) !important;
+}
+
+/* Kill the 5 clashing dark gradient hero banners across tabs (high specificity) */
+#tabContentOverview > .card-luxury:first-child,
+#tabContentCalendar > .card-luxury:first-child,
+#tabContentRsvp > .card-luxury:first-child,
+#tabContentPhonebook > .card-luxury:first-child,
+#tabContentTasks > .card-luxury:first-child,
+#tabContentTemplates > .card-luxury:first-child,
+html:not(.dark) #tabContentCalendar > .card-luxury:first-child,
+html:not(.dark) #tabContentRsvp > .card-luxury:first-child,
+html:not(.dark) #tabContentPhonebook > .card-luxury:first-child,
+html:not(.dark) #tabContentTasks > .card-luxury:first-child,
+html:not(.dark) #tabContentTemplates > .card-luxury:first-child,
+html.dark #tabContentCalendar > .card-luxury:first-child,
+html.dark #tabContentRsvp > .card-luxury:first-child,
+html.dark #tabContentPhonebook > .card-luxury:first-child,
+html.dark #tabContentTasks > .card-luxury:first-child,
+html.dark #tabContentTemplates > .card-luxury:first-child {
+  background: var(--surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  border-top-width: 1px !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+}
+
+#tabContentCalendar > .card-luxury:first-child h2,
+#tabContentRsvp > .card-luxury:first-child h2,
+#tabContentPhonebook > .card-luxury:first-child h2,
+#tabContentTasks > .card-luxury:first-child h2,
+#tabContentTemplates > .card-luxury:first-child h2 {
+  color: var(--text) !important;
+  font-size: var(--text-h1) !important;
+  font-weight: var(--fw-bold) !important;
+}
+
+#tabContentCalendar > .card-luxury:first-child p,
+#tabContentRsvp > .card-luxury:first-child p,
+#tabContentPhonebook > .card-luxury:first-child p,
+#tabContentTasks > .card-luxury:first-child p,
+#tabContentTemplates > .card-luxury:first-child p,
+#tabContentPhonebook > .card-luxury:first-child #pbResultsCountLabel,
+#tabContentTasks > .card-luxury:first-child #taskResultsCountLabel,
+#tabContentPhonebook > .card-luxury:first-child .border-t span,
+#tabContentTasks > .card-luxury:first-child .border-t span {
+  color: var(--text-secondary) !important;
+}
+
+#tabContentCalendar > .card-luxury:first-child .grid > div,
+#tabContentRsvp > .card-luxury:first-child .grid > div,
+#tabContentPhonebook > .card-luxury:first-child .grid > div,
+#tabContentTasks > .card-luxury:first-child .grid > div,
+#tabContentTemplates > .card-luxury:first-child .grid > div,
+html.dark #tabContentCalendar > .card-luxury:first-child .grid > div,
+html.dark #tabContentRsvp > .card-luxury:first-child .grid > div,
+html.dark #tabContentPhonebook > .card-luxury:first-child .grid > div,
+html.dark #tabContentTasks > .card-luxury:first-child .grid > div,
+html.dark #tabContentTemplates > .card-luxury:first-child .grid > div {
+  background: var(--bg) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: none !important;
+}
+
+/* Kill ALL neon glows & halos on RSVP cards, Task cards, KPI numbers & contacts */
+.rsvp-halo-accepted, .rsvp-halo-pending, .rsvp-halo-declined, .rsvp-halo-neutral,
+.task-halo-urgent, .task-halo-high, .task-halo-normal, .task-halo-completed,
+.dark .rsvp-halo-accepted, .dark .rsvp-halo-pending, .dark .rsvp-halo-declined, .dark .rsvp-halo-neutral,
+.dark .task-halo-urgent, .dark .task-halo-high, .dark .task-halo-normal, .dark .task-halo-completed,
+.dark .contact-card,
+.dark .template-card,
+.dark .stat-icon-glow,
+.dark .w-9.h-9.rounded-2xl,
+.dark .w-10.h-10.rounded-2xl,
+.dark .w-11.h-11.rounded-2xl,
+.dark .w-12.h-12.rounded-2xl,
+.dark .bg-emerald-950, .dark .bg-purple-950, .dark .bg-blue-950, .dark .bg-amber-950, .dark .bg-rose-950, .dark .bg-cyan-950,
+.dark .border-t-emerald-500, .dark .border-t-purple-500, .dark .border-t-blue-500, .dark .border-t-amber-500, .dark .border-t-cyan-500 {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.rsvp-halo-accepted::before, .rsvp-halo-pending::before, .rsvp-halo-declined::before, .rsvp-halo-neutral::before,
+.task-halo-urgent::before, .task-halo-high::before, .task-halo-normal::before, .task-halo-completed::before {
+  display: none !important;
+}
+
+.rsvp-halo-accepted, .dark .rsvp-halo-accepted { border-right: 3px solid var(--success) !important; }
+.rsvp-halo-pending,  .dark .rsvp-halo-pending  { border-right: 3px solid var(--warning) !important; }
+.rsvp-halo-declined, .dark .rsvp-halo-declined { border-right: 3px solid var(--error) !important; }
+.rsvp-halo-neutral,  .dark .rsvp-halo-neutral  { border-right: 3px solid var(--border-strong) !important; }
+
+.task-halo-urgent,    .dark .task-halo-urgent    { border-right: 3px solid var(--error) !important; }
+.task-halo-high,      .dark .task-halo-high      { border-right: 3px solid var(--warning) !important; }
+.task-halo-normal,    .dark .task-halo-normal    { border-right: 3px solid var(--primary) !important; }
+.task-halo-completed, .dark .task-halo-completed { border-right: 3px solid var(--success) !important; opacity: 0.72; }
+
+.rsvp-halo-accepted:hover, .rsvp-halo-pending:hover, .rsvp-halo-declined:hover, .rsvp-halo-neutral:hover,
+.task-halo-urgent:hover, .task-halo-high:hover, .task-halo-normal:hover, .task-halo-completed:hover,
+.dark .contact-card:hover {
+  transform: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  border-color: var(--border-strong) !important;
+}
+
+.dark #statCalEventsCount,
+.dark #statRsvpPendingCount,
+.dark #statUrgentTasksBadge,
+.dark #statPendingTasks,
+.dark #statContactsCount {
+  text-shadow: none !important;
+}
+
+/* ==================== 5. OVERVIEW — SUNSAMA FOCAL POINT + NOTION AGENDA ==================== */
+#yonatanHeroCard,
+html:not(.dark) #yonatanHeroCard,
+html.dark #yonatanHeroCard {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  padding: var(--space-2) 0 !important;
+}
+
+@media (min-width: 640px) {
+  #yonatanHeroCard,
+  html:not(.dark) #yonatanHeroCard,
+  html.dark #yonatanHeroCard {
+    padding-left: 64px !important; /* Preserve clearance for interactive lamp cord */
+  }
+}
+
+#yonatanHeroCard h2 {
+  color: var(--text) !important;
+  font-size: var(--text-display) !important;
+  font-weight: var(--fw-bold) !important;
+  line-height: 1.15 !important;
+}
+
+#yonatanHeroCard .r19-hero-cta-primary,
+html:not(.dark) #yonatanHeroCard button[onclick*="calendar"],
+html.dark #yonatanHeroCard button[onclick*="calendar"] {
+  height: var(--h-control) !important;
+  padding: 0 var(--space-6) !important;
+  border-radius: var(--r-btn) !important;
+  background: var(--primary) !important;
+  background-image: none !important;
+  color: var(--on-primary) !important;
+  font-size: var(--text-sm) !important;
+  font-weight: var(--fw-semibold) !important;
+  border: 1px solid var(--primary) !important;
+  box-shadow: none !important;
+}
+
+#yonatanHeroCard .r19-hero-cta-primary:hover,
+html:not(.dark) #yonatanHeroCard button[onclick*="calendar"]:hover,
+html.dark #yonatanHeroCard button[onclick*="calendar"]:hover {
+  background: var(--primary-hover) !important;
+}
+
+#yonatanHeroCard .r19-hero-cta-secondary {
+  height: var(--h-control) !important;
+  padding: 0 var(--space-4) !important;
+  border-radius: var(--r-btn) !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  font-size: var(--text-sm) !important;
+  font-weight: var(--fw-semibold) !important;
+  box-shadow: none !important;
+}
+
+#yonatanHeroCard .r19-hero-cta-secondary:hover {
+  border-color: var(--border-strong) !important;
+  background: var(--surface-sub) !important;
+}
+
+/* Clean KPI strip (Connecteam / Sunsama quiet numbers) */
+.ew-inline-kpis {
+  padding: var(--space-4) var(--space-6) !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.ew-kpi-divider { display: none !important; }
+.ew-kpi-item {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-btn);
+  transition: background-color var(--dur-fast) var(--ease-out);
+  cursor: pointer;
+}
+.ew-kpi-item:hover { background: var(--surface-sub); }
+.ew-kpi-item #statRsvpPendingCount { color: var(--primary) !important; }
+
+/* Single Focal Point Card: Next Event + RSVP (Rule 11 Squint Test Winner) */
+#overviewNextEventWidget {
+  border-right: 4px solid var(--primary) !important;
+  padding: var(--space-6) !important;
+}
+
+/* Notion Calendar Today Agenda Panel */
+#overviewCalendarDayCard {
+  padding: var(--space-6) !important;
+}
+
+#overviewTodayEventsList > * {
+  min-height: var(--h-row);
+  border-radius: var(--r-input) !important;
+  border: 1px solid var(--border) !important;
+  border-right: 3px solid var(--cat-blue-bar) !important;
+  background: var(--bg) !important;
+  box-shadow: none !important;
+}
+
+/* ==================== 6. FRANKLI MATTE PASTEL NOTES & BIRTHDAY CARD ==================== */
+#overviewNextBirthdayCard,
+html.dark #overviewNextBirthdayCard {
+  background: var(--note-peach-bg) !important;
+  background-image: none !important;
+  color: var(--note-peach-ink) !important;
+  border: 0 !important;
+  border-radius: var(--r-note) !important;
+  box-shadow: none !important;
+  transform: rotate(-0.6deg) !important;
+  transition: transform var(--dur-base) var(--ease-out) !important;
+}
+
+#overviewNextBirthdayCard:hover {
+  transform: rotate(0deg) !important;
+  box-shadow: none !important;
+}
+
+#overviewNextBirthdayCard span,
+#overviewNextBirthdayCard div {
+  color: var(--note-peach-ink) !important;
+}
+
+#overviewNextBirthdayCard #overviewBirthdayDDayBadge,
+#overviewNextBirthdayCard #overviewBirthdayFooter span {
+  background: rgba(255, 255, 255, 0.55) !important;
+  color: var(--note-peach-ink) !important;
+  border-radius: var(--r-pill) !important;
+  box-shadow: none !important;
+}
+
+html.dark #overviewNextBirthdayCard #overviewBirthdayDDayBadge,
+html.dark #overviewNextBirthdayCard #overviewBirthdayFooter span {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: var(--note-peach-ink) !important;
+}
+
+/* Quick Post-It & Pinned Sticky Notes -> Frankli Matte Pastel Paper */
+#quickPostItTab {
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: var(--shadow-md) !important;
+  transform: none !important;
+}
+
+#quickPostItTab button[onclick*="tearAndPinQuickPostIt"] {
+  background: var(--primary) !important;
+  color: var(--on-primary) !important;
+  border-radius: var(--r-input) !important;
+}
+
+#quickPostItCard {
+  background: var(--note-butter-bg) !important;
+  background-image: none !important;
+  color: var(--note-butter-ink) !important;
+  border: 0 !important;
+  border-radius: var(--r-note) !important;
+  box-shadow: var(--shadow-md) !important;
+  animation: none !important;
+  transform: rotate(-0.8deg) !important;
+}
+
+#quickPostItCard textarea,
+#quickPostItCard span {
+  color: var(--note-butter-ink) !important;
+}
+
+.pinned-sticky-note {
+  border-radius: var(--r-note) !important;
+  border: 0 !important;
+  box-shadow: var(--shadow-md) !important;
+}
+.pinned-note-butter   { background: var(--note-butter-bg) !important; color: var(--note-butter-ink) !important; }
+.pinned-note-mint     { background: var(--note-mint-bg) !important; color: var(--note-mint-ink) !important; }
+.pinned-note-sky      { background: var(--note-mint-bg) !important; color: var(--note-mint-ink) !important; }
+.pinned-note-lavender { background: var(--note-peach-bg) !important; color: var(--note-peach-ink) !important; }
+
+/* Birthday Modal (Clean Framer dark surface + Frankli warm accent, NO pink neon glow) */
+#birthdayCelebrationModal > div {
+  background: var(--surface) !important;
+  background-image: none !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+#birthdayCelebrationModal #bdayModalName { color: var(--text) !important; }
+#birthdayCelebrationModal #bdayModalDate { color: var(--primary) !important; }
+#birthdayCelebrationModal #bdayModalDetails {
+  background: var(--note-peach-bg) !important;
+  color: var(--note-peach-ink) !important;
+  border: 0 !important;
+  border-radius: var(--r-note) !important;
+}
+
+/* ==================== 7. NOTION CALENDAR GRID & WHATSAPP BUBBLES ==================== */
+#calendarMonthGrid > div,
+#calendarWeekGrid > div,
+html:not(.dark) #calendarMonthGrid > div,
+html:not(.dark) #calendarWeekGrid > div {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  border-radius: var(--r-input) !important;
+}
+
+.dark .whatsapp-chat-bubble,
+.dark [id$="PreviewBox"],
+.dark [id^="tpl"][id$="Preview"],
+.dark [id^="intMsg"] {
+  background: #133629 !important;
+  background-image: none !important;
+  color: #E7F6EC !important;
+  border: 1px solid rgba(45, 211, 101, 0.25) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* ==================== 8. FORMS, INPUTS, MODALS & TOAST (Rules 14, 16, 17) ==================== */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select {
+  min-height: var(--h-control);
+  border-radius: var(--r-input) !important;
+  border-color: var(--border) !important;
+}
+
+textarea {
+  border-radius: var(--r-input) !important;
+  border-color: var(--border) !important;
+}
+
+input:focus, textarea:focus, select:focus,
+.dark input:focus, .dark textarea:focus, .dark select:focus {
+  outline: none !important;
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px var(--primary-soft) !important;
+}
+
+/* Level-2 Floating Modals (Rule 17: soft shadow ONLY on floating layer, zero emerald neon) */
+.fixed.z-50:not(.hidden) > div,
+.dark .fixed.z-50:not(.hidden) > div,
+[id$="Modal"]:not(.hidden) > div {
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+#toast,
+.dark #toast {
+  background: var(--text) !important;
+  color: var(--bg) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-pill) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.rsvp-bar-shimmer {
+  background: var(--success) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* Footer */
+footer,
+html.dark footer {
+  background: var(--surface) !important;
+  border-top: 1px solid var(--border) !important;
+}
+
+@media (max-width: 768px) {
+  .ew-inline-kpis {
+    grid-template-columns: 1fr !important;
+    padding: var(--space-4) !important;
+  }
+}

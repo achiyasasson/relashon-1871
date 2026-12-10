@@ -192,9 +192,9 @@
         ${!isAdmin ? (() => {
           const WF = window.RelashonScheduleWF;
           if (!WF) return '';
-          const openList = (Array.isArray(s.openSchedules) && s.openSchedules.length)
-            ? s.openSchedules
-            : (s.isSuperAdmin ? WF.buildPublicOpenSchedules(s.tasks) : []);
+          const openList = s.isSuperAdmin
+            ? WF.buildPublicOpenSchedules(s.tasks)
+            : (Array.isArray(s.openSchedules) ? s.openSchedules : []);
           return `
             <section class="m-card m-stack-sm">
               <div class="m-card-header" style="margin-bottom:4px">
@@ -294,9 +294,9 @@
     main.querySelectorAll('[data-vsw-idx]').forEach(b => b.addEventListener('click', () => {
       const WF = window.RelashonScheduleWF;
       if (!WF) return;
-      const openList = (Array.isArray(s.openSchedules) && s.openSchedules.length)
-        ? s.openSchedules
-        : (s.isSuperAdmin ? WF.buildPublicOpenSchedules(s.tasks) : []);
+      const openList = s.isSuperAdmin
+        ? WF.buildPublicOpenSchedules(s.tasks)
+        : (Array.isArray(s.openSchedules) ? s.openSchedules : []);
       const it = openList[Number(b.dataset.vswIdx)];
       if (!it) return;
       const meta = WF.getStageMeta(it.stage);

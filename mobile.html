@@ -8,21 +8,22 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://fcm.googleapis.com https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com https://script.google.com https://script.googleusercontent.com https://accounts.google.com wss://*.firebaseio.com; frame-src 'self' https://calendar.google.com https://relashon-187.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>רל״שון 187 • חטיבת יהונתן (מובייל)</title>
   <meta name="description" content="מערכת השליטה, הלו״ז, אישורי ההגעה, האלפון והמשימות של לשכת חטיבת יהונתן 187 — גרסת מובייל" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" content="#F6F4EF" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="רל״שון 187" />
-  <link rel="manifest" href="./manifest.json?v=18.10.1" />
+  <link rel="manifest" href="./manifest.json?v=19.0.0" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./mobile.css?v=18.10.1" />
+  <link rel="stylesheet" href="./theme.css?v=19.0.0" />
+  <link rel="stylesheet" href="./mobile.css?v=19.0.0" />
 
   <!-- Apply saved theme & iOS Dynamic Island / standalone safe-area guard before paint -->
   <script>
@@ -46,35 +47,49 @@
   <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js" integrity="sha384-/QOgDjfwEvqJ0UAwKZH8I3TZ4W8ebk7PDk6UWIYc2hGanbyE65QrNB0VQuDeVkGe" crossorigin="anonymous" defer></script>
 </head>
 <body>
-  <!-- ==================== AUTH / LOCK SCREEN ==================== -->
+  <!-- ==================== AUTH / LOCK SCREEN (Framer Precision + Rule 9 Progress) ==================== -->
   <section id="mAuthScreen" class="m-auth-screen" aria-label="מסך התחברות">
     <div class="m-auth-card">
+      <div class="m-auth-progress-wrap" aria-label="התקדמות התחברות">
+        <div class="m-auth-progress-meta">
+          <span>זיהוי חטיבת יהונתן 187</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span>שלב 1 מתוך 2</span>
+            <button type="button" id="mAuthDarkToggleBtn" aria-label="החלף מצב בהיר וכהה" onclick="(function(){var d=document.documentElement.classList.toggle('dark');try{localStorage.setItem('relashon_dark_mode',d?'1':'0');}catch(e){}})()" style="width:32px;height:32px;border-radius:8px;background:var(--surface-sub);border:1px solid var(--border);color:var(--text);display:inline-flex;align-items:center;justify-content:center;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="r19-progress-track"><div class="r19-progress-fill" style="width:50%"></div></div>
+      </div>
+
       <button type="button" class="m-auth-crest-btn" id="mAuthCrestBtn" title="משחקי חטיבה 187">
         <img src="./icon-192.png" alt="סמל חטיבת יהונתן 187" class="m-auth-crest" />
-        <span class="m-auth-crest-hint">🎮 שחק בינתיים</span>
+        <span class="m-auth-crest-hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>
+          <span>משחקי חטיבה</span>
+        </span>
       </button>
 
       <h1 class="m-auth-title">רל״שון 187</h1>
-      <p class="m-auth-subtitle">מערכת השליטה והלשכה • חטיבת יהונתן</p>
+      <p class="m-auth-subtitle">לו״ז חטיבתי חי, אישורי הגעה ואלפון מפקדים • חטיבת יהונתן</p>
 
-      <div id="mAuthLoading" class="m-auth-loading">
-        <div class="m-spinner"></div>
-        <span>בודק הרשאת כניסה...</span>
+      <div id="mAuthLoading" class="m-auth-loading" aria-busy="true">
+        <div class="r19-skeleton" style="width:100%;height:48px;border-radius:12px;"></div>
+        <div class="r19-skeleton" style="width:72%;height:14px;"></div>
+        <span>מאמת הרשאת כניסה...</span>
       </div>
 
       <!-- Login Form -->
       <div id="mAuthLoginBox" class="m-auth-box hidden">
         <button type="button" id="mGoogleSignInBtn" class="m-btn m-btn-google m-btn-lg m-btn-full">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
-            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
-            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
-            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
-            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/>
+            <path fill="#FFFFFF" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
           </svg>
-          <span>התחבר עם Google</span>
+          <span>התחברות מהירה עם Google</span>
         </button>
 
-        <div class="m-divider"><span>או כניסה קבועה במייל וסיסמה</span></div>
+        <div class="m-divider"><span>או כניסה קבועה באימייל וסיסמה</span></div>
 
         <form id="mEmailLoginForm" class="m-form-stack" autocomplete="on">
           <div class="m-field">
@@ -85,7 +100,9 @@
             <label for="mLoginPass">סיסמה</label>
             <div class="m-input-wrap">
               <input id="mLoginPass" type="password" dir="ltr" placeholder="••••••••" required autocomplete="current-password" />
-              <button type="button" id="mTogglePassBtn" class="m-input-icon" aria-label="הצג סיסמה">👁️</button>
+              <button type="button" id="mTogglePassBtn" class="m-input-icon" aria-label="הצג סיסמה">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
             </div>
           </div>
           <button type="submit" id="mEmailSubmitBtn" class="m-btn m-btn-primary m-btn-lg m-btn-full">כניסה למערכת</button>
@@ -98,20 +115,22 @@
 
       <!-- Pending / Rejected Box -->
       <div id="mAuthPendingBox" class="m-auth-box hidden">
-        <div class="m-pending-icon" id="mPendingIcon">⏳</div>
+        <div class="m-pending-icon" id="mPendingIcon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </div>
         <h2 id="mPendingTitle">ממתין לאישור רל״ש</h2>
         <p id="mPendingDesc" class="m-muted">בקשת הגישה שלך נשלחה לרל״ש החטיבה. ברגע שתאושר תוכל להיכנס מיד.</p>
         <div id="mPendingEmailBadge" class="m-chip-static" dir="ltr"></div>
         <div class="m-btn-stack">
-          <button type="button" id="mRecheckApprovalBtn" class="m-btn m-btn-primary m-btn-full">🔄 בדוק אם אושרתי</button>
+          <button type="button" id="mRecheckApprovalBtn" class="m-btn m-btn-primary m-btn-full">בדוק אם אושרתי</button>
           <button type="button" id="mPendingSignOutBtn" class="m-btn m-btn-ghost m-btn-full">התנתק / החלף חשבון</button>
         </div>
       </div>
 
       <div class="m-auth-footer">
-        <span>גרסת מובייל 18.10.1</span>
+        <span>גרסה 19.0.0</span>
         <span>•</span>
-        <button type="button" class="m-link-inline" id="mAuthForceUpdateBtn">🚀 עדכון גרסה</button>
+        <button type="button" class="m-link-inline" id="mAuthForceUpdateBtn">עדכון גרסה</button>
         <span>•</span>
         <button type="button" class="m-link-inline" id="mAuthSwitchDesktopBtn">תצוגת מחשב</button>
       </div>
@@ -122,19 +141,19 @@
   <div id="mAppShell" class="m-app-shell hidden">
     <!-- Status Banners (Ops Mode / Offline / SW Update) -->
     <div id="mOpsBanner" class="m-top-banner m-banner-ops hidden">
-      <span>🛡️ מצב חמ״ל פעיל — ממשק מבצעי נקי</span>
+      <span>מצב חמ״ל פעיל — ממשק מבצעי נקי</span>
       <button type="button" id="mOpsBannerExit" class="m-banner-btn hidden">כבה</button>
     </div>
     <div id="mOfflineBanner" class="m-top-banner m-banner-offline hidden">
-      <span id="mOfflineText">📡 מצב שטח לא מקוון — מציג נתונים שמורים</span>
+      <span id="mOfflineText">מצב שטח לא מקוון — מציג נתונים שמורים</span>
     </div>
     <div id="mSwUpdateBanner" class="m-top-banner m-banner-update hidden">
-      <span>✨ עדכון חדש זמין לאפליקציה</span>
+      <span>עדכון חדש זמין לאפליקציה</span>
       <button type="button" id="mSwReloadBtn" class="m-banner-btn">רענן עכשיו</button>
     </div>
-    <div id="mPreviewViewerBanner" class="m-top-banner hidden" style="background:linear-gradient(90deg,#1e3a8a,#4338ca);color:#fff">
-      <span>👁️ מצב צפייה (תצוגת מנהל ראשי)</span>
-      <button type="button" id="mReturnAdminBtn" class="m-banner-btn">👑 חזור לניהול</button>
+    <div id="mPreviewViewerBanner" class="m-top-banner hidden" style="background:var(--primary);color:var(--on-primary)">
+      <span>מצב צפייה (תצוגת מנהל ראשי)</span>
+      <button type="button" id="mReturnAdminBtn" class="m-banner-btn">חזור לניהול</button>
     </div>
 
     <!-- Calm In-App Live Alert Banner -->
@@ -178,7 +197,7 @@
           <span id="mChatBadge" class="m-badge hidden">0</span>
         </button>
         <button type="button" id="mOpsToggleBtn" class="m-icon-btn m-admin-only hidden" aria-label="מצב חמ״ל" title="מצב חמ״ל">
-          <span>🛡️</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
         </button>
       </div>
     </header>
@@ -217,21 +236,25 @@
   <aside id="mDrawer" class="m-drawer hidden" role="dialog" aria-modal="true" aria-label="תפריט ראשי">
     <div class="m-drawer-head">
       <div class="m-drawer-user">
-        <div id="mDrawerAvatar" class="m-avatar">👤</div>
+        <div id="mDrawerAvatar" class="m-avatar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </div>
         <div class="m-drawer-user-info">
           <strong id="mDrawerName">טוען...</strong>
           <span id="mDrawerRole" class="m-role-pill">צופה</span>
         </div>
       </div>
-      <button type="button" id="mDrawerClose" class="m-icon-btn" aria-label="סגור">✕</button>
+      <button type="button" id="mDrawerClose" class="m-icon-btn" aria-label="סגור">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
     </div>
 
     <div class="m-drawer-body" id="mDrawerBody"></div>
 
     <div class="m-drawer-foot">
-      <button type="button" id="mDrawerDarkBtn" class="m-btn m-btn-soft m-btn-sm">🌙 מצב כהה</button>
-      <button type="button" id="mDrawerDesktopBtn" class="m-btn m-btn-soft m-btn-sm">🖥️ גרסת מחשב</button>
-      <button type="button" id="mDrawerSignOutBtn" class="m-btn m-btn-danger-soft m-btn-sm">🚪 יציאה</button>
+      <button type="button" id="mDrawerDarkBtn" class="m-btn m-btn-soft m-btn-sm">מצב כהה</button>
+      <button type="button" id="mDrawerDesktopBtn" class="m-btn m-btn-soft m-btn-sm">גרסת מחשב</button>
+      <button type="button" id="mDrawerSignOutBtn" class="m-btn m-btn-danger-soft m-btn-sm">יציאה</button>
     </div>
   </aside>
 
@@ -323,11 +346,11 @@
   <!-- ==================== CALM TOAST ==================== -->
   <div id="mToast" class="m-toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- ==================== APP SCRIPTS (CLEAN-ROOM v18.10.1) ==================== -->
-  <script src="./m-core.js?v=18.10.1" defer></script>
-  <script src="./schedule-workflow.js?v=18.10.1" defer></script>
-  <script src="./m-views.js?v=18.10.1" defer></script>
-  <script src="./m-extra.js?v=18.10.1" defer></script>
-  <script src="./easter-eggs.js?v=18.10.1" defer></script>
+  <!-- ==================== APP SCRIPTS (UNIFIED THEME v19.0.0) ==================== -->
+  <script src="./m-core.js?v=19.0.0" defer></script>
+  <script src="./schedule-workflow.js?v=19.0.0" defer></script>
+  <script src="./m-views.js?v=19.0.0" defer></script>
+  <script src="./m-extra.js?v=19.0.0" defer></script>
+  <script src="./easter-eggs.js?v=19.0.0" defer></script>
 </body>
 </html>

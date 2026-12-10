@@ -1,0 +1,274 @@
+/* ==========================================================================
+   Relashon 187 — Unified Design System & Theme Tokens (v19.0.0)
+   Single Source of Truth for BOTH Desktop (index.html) & Mobile (mobile.html).
+   Synthesized from 6 references:
+     - WhatsApp (warm linen light canvas, calm white cards, semantic green)
+     - Framer (crisp dark mode, clean bento hierarchy, zero neon glow)
+     - Notion Calendar (3px right-side pastel event bars, clean time grid)
+     - Sunsama (daily focal point, thin RTL progress bar, calm task rows)
+     - Connecteam (RSVP status summary strip, 56px uniform directory rows)
+     - Frankli (matte pastel sticky notes & birthday callout with tonal ink)
+   Strictly obeys all 20 UX/UI Rules (8 Theme Decisions locked here).
+   ========================================================================== */
+
+:root {
+  /* 1. SPACING SCALE (Rule 12: ONLY 4, 8, 12, 16, 24, 32, 48px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --page-x: 16px;
+  --gap-intra: 12px;
+  --gap-inter: 24px;
+
+  /* 2. TYPOGRAPHY SCALE (Rule 13: 6 sizes, base 16px, min 12px, 3 weights, 2 Hebrew fonts) */
+  --font-display: 'Rubik', 'Assistant', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Assistant', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --text-display: 32px;
+  --text-h1: 24px;
+  --text-h2: 20px;
+  --text-body: 16px;
+  --text-sm: 14px;
+  --text-xs: 12px;
+  --fw-regular: 400;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* 3. COMPONENT & TOUCH SIZES (Rule 14: min 44px touch, 48px buttons/inputs, 56px rows) */
+  --touch-min: 44px;
+  --h-control: 48px;
+  --h-row: 56px;
+  --header-h: 56px;
+  --nav-h: 64px;
+
+  /* 4. SEMANTIC COLOR ROLES — LIGHT MODE (Rule 15: 9 roles, 1 Primary, WCAG AA >=4.5:1) */
+  --bg: #F6F4EF;              /* Warm linen canvas (WhatsApp / Notion warmth) */
+  --surface: #FFFFFF;         /* Crisp card surface */
+  --surface-sub: #EFECE6;     /* Subtle chip / secondary button / hover tint */
+  --surface-2: #EFECE6;       /* Alias for mobile.css compatibility */
+  --surface-3: #E5E1D8;       /* Alias for mobile.css compatibility */
+  --border: #E5E1D8;          /* Thin 1px hairline border */
+  --border-strong: #D4CEC2;   /* Hover / focus neutral border */
+  --text: #14171F;            /* Primary ink (>15:1 on white) */
+  --text-secondary: #525866;  /* Secondary ink (>6.4:1 on white, >5.8:1 on bg) */
+  --text-2: #525866;          /* Mobile alias */
+  --text-3: #525866;          /* Mobile alias (strict AA contrast) */
+
+  /* SINGLE PRIMARY ACCENT: Brigade 187 Crimson */
+  --primary: #8B261D;
+  --primary-hover: #731E17;
+  --primary-soft: #FBECE9;
+  --primary-text: #8B261D;
+  --on-primary: #FFFFFF;
+
+  /* 3 SEMANTIC STATUS ROLES */
+  --success: #15803D;         /* WhatsApp / Connecteam confirmed green */
+  --success-soft: #DCFCE7;
+  --emerald: #15803D;
+  --emerald-soft: #DCFCE7;
+
+  --warning: #B45309;         /* Sunsama / Connecteam pending amber */
+  --warning-soft: #FEF3C7;
+  --amber: #B45309;
+  --amber-soft: #FEF3C7;
+
+  --error: #B91C1C;           /* Declined / overdue / error crimson */
+  --error-soft: #FEE2E2;
+  --red: #B91C1C;
+  --red-soft: #FEE2E2;
+
+  /* Notion Calendar 3px Pastel Event Category Bars (Quiet, scannable) */
+  --cat-blue-bg: #EBF4FF;
+  --cat-blue-bar: #2563EB;
+  --cat-green-bg: #E7F6EC;
+  --cat-green-bar: #15803D;
+  --cat-amber-bg: #FEF5DC;
+  --cat-amber-bar: #B45309;
+  --cat-crimson-bg: #FBECE9;
+  --cat-crimson-bar: #8B261D;
+  --cat-neutral-bg: #EFECE6;
+  --cat-neutral-bar: #525866;
+  --purple: #26465C;          /* Mapped to Brigade Steel Blue — NO AI purple! */
+  --purple-soft: #E8F0F5;
+  --pink: #8B261D;            /* Mapped to Brigade Crimson */
+  --pink-soft: #FBECE9;
+
+  /* Frankli Matte Pastel Paper Notes (Sticky Notes & Birthday Callouts) */
+  --note-mint-bg: #DFEFF1;
+  --note-mint-ink: #163B43;
+  --note-peach-bg: #FBE7DC;
+  --note-peach-ink: #6E3422;
+  --note-butter-bg: #F7EBA4;
+  --note-butter-ink: #52400E;
+
+  /* 5. CORNER RADII SCALE (Rule 16: 8px inputs/badges, 12px buttons, 16px cards, 9999px pills) */
+  --r-input: 8px;
+  --r-badge: 8px;
+  --r-btn: 12px;
+  --r-card: 16px;
+  --r-pill: 9999px;
+  --r-note: 4px;              /* Frankli crisp matte paper corner */
+  --radius-sm: 8px;           /* Mobile alias */
+  --radius-md: 12px;          /* Mobile alias */
+  --radius-lg: 16px;          /* Mobile alias */
+
+  /* 6. SEPARATION & ELEVATION (Rule 17: Thin 1px border ONLY on cards, soft shadow ONLY on floating modals/menus) */
+  --card-border: 1px solid var(--border);
+  --card-shadow: none;
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px rgba(20, 23, 31, 0.10);
+  --shadow-lg: 0 16px 40px rgba(20, 23, 31, 0.16);
+
+  /* 7. UNIFIED ICON SET (Rule 18: Lucide only, 20px / 24px, uniform stroke 2) */
+  --icon-sm: 20px;
+  --icon-md: 24px;
+  --icon-stroke: 2;
+
+  /* 8. PURPOSEFUL MOTION (Rule 19: ease-out, 100ms toggle / 180ms UI / 260ms sheet) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur-base: 180ms;
+  --dur-sheet: 260ms;
+
+  /* Safe Areas */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --top-pad: calc(var(--safe-top) + 8px);
+  --font: var(--font-body);
+}
+
+/* ==================== DARK MODE (Framer Crisp Precision — Zero Neon Glow) ==================== */
+html.dark {
+  --bg: #0B0D11;
+  --surface: #13161D;
+  --surface-sub: #1C202B;
+  --surface-2: #1C202B;
+  --surface-3: #262B38;
+  --border: #262B38;
+  --border-strong: #363D4F;
+  --text: #F2F4F8;
+  --text-secondary: #9CA3B2;
+  --text-2: #9CA3B2;
+  --text-3: #9CA3B2;
+
+  --primary: #E05A4D;
+  --primary-hover: #EB6E62;
+  --primary-soft: rgba(224, 90, 77, 0.16);
+  --primary-text: #F28B80;
+  --on-primary: #FFFFFF;
+
+  --success: #2DD365;
+  --success-soft: rgba(45, 211, 101, 0.14);
+  --emerald: #2DD365;
+  --emerald-soft: rgba(45, 211, 101, 0.14);
+
+  --warning: #FBBF24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --amber: #FBBF24;
+  --amber-soft: rgba(251, 191, 36, 0.14);
+
+  --error: #F87171;
+  --error-soft: rgba(248, 113, 113, 0.14);
+  --red: #F87171;
+  --red-soft: rgba(248, 113, 113, 0.14);
+
+  --cat-blue-bg: rgba(56, 189, 248, 0.12);
+  --cat-blue-bar: #38BDF8;
+  --cat-green-bg: rgba(45, 211, 101, 0.12);
+  --cat-green-bar: #2DD365;
+  --cat-amber-bg: rgba(251, 191, 36, 0.12);
+  --cat-amber-bar: #FBBF24;
+  --cat-crimson-bg: rgba(224, 90, 77, 0.14);
+  --cat-crimson-bar: #E05A4D;
+  --cat-neutral-bg: #1C202B;
+  --cat-neutral-bar: #9CA3B2;
+  --purple: #6BAAD4;
+  --purple-soft: rgba(107, 170, 212, 0.16);
+  --pink: #E05A4D;
+  --pink-soft: rgba(224, 90, 77, 0.16);
+
+  /* Frankli Matte Notes tuned for comfortable dark contrast */
+  --note-mint-bg: #172B30;
+  --note-mint-ink: #CBE8EC;
+  --note-peach-bg: #33201A;
+  --note-peach-ink: #FBDED0;
+  --note-butter-bg: #302914;
+  --note-butter-ink: #F6E8A6;
+
+  --card-border: 1px solid var(--border);
+  --card-shadow: none;
+  --shadow-sm: none;
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.65);
+}
+
+/* ==================== SHARED RULE 4 & 5 PRIMITIVES (Skeleton, Empty, Error, RTL Progress) ==================== */
+@keyframes r19SkeletonShimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+.r19-skeleton {
+  background: var(--surface-sub);
+  border-radius: var(--r-input);
+  animation: r19SkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+.r19-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-sub);
+  overflow: hidden;
+  direction: rtl;
+}
+
+.r19-progress-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--primary);
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.r19-progress-fill.is-success {
+  background: var(--success);
+}
+
+/* Rule 20: Tabular numerals + LTR isolation for times, dates & phones */
+.r19-num,
+[id*="Clock"],
+[id*="Count"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rule 19: Purposeful instant tactile feedback (<100ms) */
+.r19-press,
+.btn-press {
+  transition: background-color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out),
+              opacity var(--dur-fast) var(--ease-out),
+              transform var(--dur-fast) var(--ease-out) !important;
+}
+
+.r19-press:active,
+.btn-press:active {
+  transform: scale(0.98) !important;
+}
+
+/* Accessible focus ring using locked Primary */
+:focus-visible {
+  outline: 2px solid var(--primary) !important;
+  outline-offset: 2px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

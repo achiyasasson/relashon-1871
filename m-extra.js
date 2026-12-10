@@ -1077,7 +1077,15 @@
           `;
 
           res.querySelectorAll('[data-qs-ev]').forEach(b => b.addEventListener('click', () => M.openEventSheet(b.dataset.qsEv)));
-          res.querySelectorAll('[data-qs-tk]').forEach(b => b.addEventListener('click', () => M.openTaskEditSheet(b.dataset.qsTk)));
+          res.querySelectorAll('[data-qs-tk]').forEach(b => b.addEventListener('click', () => {
+            const tk = M.state.tasks.find(x => String(x.id) === String(b.dataset.qsTk));
+            const WF = window.RelashonScheduleWF;
+            if (tk && WF && WF.isScheduleTask(tk) && M.openScheduleWorkflowSheet) {
+              M.openScheduleWorkflowSheet(tk.id);
+            } else {
+              M.openTaskEditSheet(b.dataset.qsTk);
+            }
+          }));
           const s187 = res.querySelector('#mQsSecret187');
           if (s187) s187.addEventListener('click', () => { M.closeSheet(); window.RelashonFX && window.RelashonFX.toggleRadarMode(); });
           res.querySelector('#mQsPrint').addEventListener('click', () => { M.closeSheet(); M.openPrintCommandBrief('day'); });
@@ -1732,8 +1740,9 @@
         });
         body.querySelector('#mBkImport').addEventListener('change', async e => {
           const f = e.target.files && e.target.files[0];
+          e.target.value = '';
           if (!f) return;
-          if (!(await M.confirmSheet('לשחזר נתונים מהגיבוי? פעולה זו תעדכן את הענן.', 'שחזר גיבוי'))) return;
+          if (!(await M.confirmSheet('שחזור מגיבוי', 'לשחזר נתונים מהגיבוי? פעולה זו תעדכן את הענן.', 'שחזר גיבוי', true))) return;
           try {
             const parsed = JSON.parse(await f.text());
             const upd = {};

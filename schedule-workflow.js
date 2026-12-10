@@ -41,6 +41,17 @@
       .replace(/'/g, '&#39;');
   }
 
+  function _escAttrJs(s) {
+    if (typeof escAttrJs === 'function') return escAttrJs(s);
+    return _esc(String(s == null ? '' : s)
+      .replace(/\\/g, '\\\\')
+      .replace(/'/g, "\\'")
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029'));
+  }
+
   function _norm(s) {
     return String(s == null ? '' : s).trim();
   }
@@ -734,6 +745,8 @@
     var wrap = document.createElement('div');
     wrap.id = 'swCreateModal';
     wrap.className = 'fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
     wrap.innerHTML =
       '<div class="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full border border-indigo-200/80 dark:border-indigo-900/70 shadow-2xl overflow-hidden my-auto text-right">' +
         '<div class="bg-gradient-to-l from-indigo-600 via-violet-600 to-purple-700 text-white px-5 py-4 flex items-center justify-between gap-3">' +
@@ -1416,7 +1429,7 @@
               '<h4 class="font-black text-sm text-teal-950 dark:text-teal-100 mt-1">שלב 6: בירור סטטוס הגעה — ' + _esc(rsvp.ev.summary) + '</h4>' +
             '</div>' +
             '<div class="flex flex-wrap gap-1.5">' +
-              '<button type="button" onclick="swJumpToRsvpTab(\'' + _esc(rsvp.ev.id) + '\')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-sm cursor-pointer">🔗 פתח בעמודת אישורי הגעה</button>' +
+              '<button type="button" onclick="swJumpToRsvpTab(\'' + _escAttrJs(rsvp.ev.id) + '\')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-sm cursor-pointer">🔗 פתח בעמודת אישורי הגעה</button>' +
               (rsvp.pend > 0 ? '<button type="button" onclick="swSendRsvpNudge()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer">💬 תזכורת לממתינים (' + rsvp.pend + ')</button>' : '') +
             '</div>' +
           '</div>' +
@@ -1457,7 +1470,7 @@
         '</h4>' +
         (wf.declineReason ? '<p class="text-xs text-slate-600 dark:text-slate-300">סיבה: ' + _esc(wf.declineReason) + '</p>' : '') +
         '<div class="flex flex-wrap items-center justify-center gap-2 pt-2">' +
-          (linkedDoneEv ? '<button type="button" onclick="swJumpToRsvpTab(\'' + _esc(linkedDoneEv.id) + '\')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs cursor-pointer">🔗 צפה באישורי ההגעה</button>' : '') +
+          (linkedDoneEv ? '<button type="button" onclick="swJumpToRsvpTab(\'' + _escAttrJs(linkedDoneEv.id) + '\')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs cursor-pointer">🔗 צפה באישורי ההגעה</button>' : '') +
           '<button type="button" onclick="swReopenWorkflow()" class="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs cursor-pointer">↩️ פתח מחדש לטיפול</button>' +
         '</div>' +
       '</div>' +
@@ -1488,6 +1501,8 @@
     var wrap = document.createElement('div');
     wrap.id = 'swTrackerModal';
     wrap.className = 'fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
     wrap.innerHTML =
       '<div class="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full border border-indigo-200/80 dark:border-indigo-900/70 shadow-2xl overflow-hidden my-auto text-right">' +
         // Header
@@ -1502,7 +1517,7 @@
               '<h3 class="font-black text-lg leading-snug">' + _esc(tk.title) + '</h3>' +
             '</div>' +
             '<div class="flex items-center gap-1.5 shrink-0">' +
-              '<button type="button" onclick="openNewScheduleTaskModal(\'' + _esc(tk.id) + '\')" title="ערוך פרטי זימון" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer">✏️ ערוך</button>' +
+              '<button type="button" onclick="openNewScheduleTaskModal(\'' + _escAttrJs(tk.id) + '\')" title="ערוך פרטי זימון" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer">✏️ ערוך</button>' +
               '<button type="button" onclick="swDeleteCurrentTask()" title="מחק משימה" class="w-8 h-8 rounded-xl bg-rose-500/30 hover:bg-rose-500/50 text-white flex items-center justify-center cursor-pointer">🗑️</button>' +
               '<button type="button" onclick="closeScheduleWorkflowModal()" title="סגור" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center cursor-pointer">✕</button>' +
             '</div>' +
@@ -1771,6 +1786,11 @@
           attendeeEmails: attEmails
         })
       }).then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.status === 'error') {
+          console.warn('Schedule workflow calendar push error:', res.error);
+          _toast('האירוע נשמר מקומית — שגיאה בסנכרון ליומן Google', 'warning');
+          return;
+        }
         if (res && res.id && res.id !== localId) {
           var liveEvs = _getEventsArr();
           var found = liveEvs.find(function (e) { return e.id === localId; });
@@ -1781,7 +1801,7 @@
           var liveTk = _findTaskById(tk.id);
           if (liveTk && liveTk.workflow && liveTk.workflow.linkedEventId === localId) {
             liveTk.workflow.linkedEventId = res.id;
-            _saveAndRefreshAll();
+            _saveAndRefreshAll(liveTk);
             if (_activeModalTaskId && String(_activeModalTaskId) === String(tk.id)) {
               window.openScheduleWorkflowModal(tk.id);
             }
@@ -1941,11 +1961,11 @@
     var rsvpChip = rsvp
       ? '<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/60 text-[11px]">' +
           '<span class="font-bold text-teal-900 dark:text-teal-200">👥 אישורי הגעה: ✓' + rsvp.acc + ' • ⏳' + rsvp.pend + (rsvp.tent ? ' • 👤' + rsvp.tent : '') + (rsvp.dec ? ' • ✗' + rsvp.dec : '') + '</span>' +
-          '<button type="button" onclick="event.stopPropagation(); swJumpToRsvpTab(\'' + _esc(rsvp.ev.id) + '\')" class="font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer shrink-0">פתח ◀</button>' +
+          '<button type="button" onclick="event.stopPropagation(); swJumpToRsvpTab(\'' + _escAttrJs(rsvp.ev.id) + '\')" class="font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer shrink-0">פתח ◀</button>' +
         '</div>'
       : '';
 
-    return '<div onclick="openScheduleWorkflowModal(\'' + _esc(tk.id) + '\')" class="card-luxury rounded-2xl p-3.5 border ' + borderCls + ' shadow-sm cursor-pointer space-y-2.5 transition-all hover:shadow-md group">' +
+    return '<div onclick="openScheduleWorkflowModal(\'' + _escAttrJs(tk.id) + '\')" class="card-luxury rounded-2xl p-3.5 border ' + borderCls + ' shadow-sm cursor-pointer space-y-2.5 transition-all hover:shadow-md group">' +
       '<div class="flex items-start justify-between gap-2">' +
         '<div class="min-w-0 space-y-1">' +
           '<div class="flex items-center gap-1.5 flex-wrap">' +
@@ -2150,8 +2170,8 @@
         '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ' + _stageColorClasses(meta.color) + '">' + meta.icon + ' ' + _esc(meta.shortTitle) + '</span>' +
       '</div>' +
       '<div class="flex items-center gap-1.5 shrink-0">' +
-        '<button type="button" onclick="openScheduleWorkflowModal(\'' + _esc(tk.id) + '\')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-sm cursor-pointer">📋 פתח מעקב שלבים</button>' +
-        (!tk.completed ? '<button type="button" onclick="swQuickCompleteFromRsvp(\'' + _esc(tk.id) + '\')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer">✅ השלם משימה</button>' : '') +
+        '<button type="button" onclick="openScheduleWorkflowModal(\'' + _escAttrJs(tk.id) + '\')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-sm cursor-pointer">📋 פתח מעקב שלבים</button>' +
+        (!tk.completed ? '<button type="button" onclick="swQuickCompleteFromRsvp(\'' + _escAttrJs(tk.id) + '\')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer">✅ השלם משימה</button>' : '') +
       '</div>';
     card.appendChild(bar);
   }
@@ -2172,20 +2192,20 @@
   var _viewerSwFilter = 'all';
 
   function _getViewerOpenSchedulesList() {
-    if (Array.isArray(window.__viewerOpenSchedules) && window.__viewerOpenSchedules.length) {
+    // Super-Admin previewing viewer mode: project live from in-memory tasks
+    if (window.__isRelashonSuperAdmin) {
+      return buildPublicOpenSchedules(_getTasksArr());
+    }
+    if (Array.isArray(window.__viewerOpenSchedules)) {
       return window.__viewerOpenSchedules;
     }
     try {
       var cached = typeof safeStorageGet === 'function' ? safeStorageGet('relashon_viewer_open_schedules') : localStorage.getItem('relashon_viewer_open_schedules');
       if (cached) {
         var parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch (e) {}
-    // Super-Admin previewing viewer mode: project live from in-memory tasks
-    if (window.__isRelashonSuperAdmin) {
-      return buildPublicOpenSchedules(_getTasksArr());
-    }
     return [];
   }
 
@@ -2247,7 +2267,7 @@
                 var pend = atts.filter(function (a) { var s = String(a.responseStatus || 'needsAction').toLowerCase(); return s !== 'accepted' && s !== 'declined' && s !== 'tentative'; }).length;
                 rsvpLine = '<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/60 text-[11px]">' +
                   '<span class="font-bold text-teal-900 dark:text-teal-200">👥 אישורי הגעה: ✓' + acc + ' • ⏳' + pend + '</span>' +
-                  '<button type="button" onclick="swJumpToRsvpTab(\'' + _esc(linkedEv.id) + '\')" class="font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer shrink-0">צפה ◀</button>' +
+                  '<button type="button" onclick="swJumpToRsvpTab(\'' + _escAttrJs(linkedEv.id) + '\')" class="font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer shrink-0">צפה ◀</button>' +
                 '</div>';
               }
             }
